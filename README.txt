@@ -1,4 +1,4 @@
-PATH OF STRENGTH 3.2.15 — GITHUB PAGES
+PATH OF STRENGTH 3.2.18 — GITHUB PAGES
 
 A quiet practice for attention, strength and physical capacity.
 This folder is the complete static web app. No build or dependencies are required.
@@ -48,3 +48,14 @@ Android compilation and APK signature verification are checked separately.
 Physical-device delivery of notifications, sound and widget behaviour still needs a device check.
 The supplied APK retains the existing development signing identity for upgrade compatibility;
 it is not a store-signed commercial release.
+
+3.2.18 UPDATE
+First recorded reps at a new higher kettlebell weight are recognised as a load milestone, separately from same-weight rep improvements. Requires earlier recorded reps for the same exercise and bell configuration.
+Light / Good / Heavy is available immediately after the KB circuit is saved. Later accessories/carry preserve that circuit rating without asking for it again.
+
+3.2.18 UPDATE
+Per-exercise KB load selector: Bodyweight, Default bell, or Other weight. Choices are remembered; each session saves its actual exercise loads. Default follows the session bell; explicit BW/custom choices stay fixed. Comparisons use recorded exercise loads. Historical records are unchanged.
+Remove-set buttons are spaced away from plus buttons. Finish circuit requires confirmation; cancelling leaves the session untouched.
+
+3.2.18 REMINDER FIX
+The saved Circuit complete choice screen no longer suppresses the evening extras reminder. Actually active workouts still suppress reminders. Android keeps an existing pending alarm when the app resumes, including delayed alarms that are already due. Configuration changes, reboot and clock changes still reschedule. Physical-device notification delivery is not verified.

@@ -1,4 +1,4 @@
-const CACHE_NAME = "path-of-strength-3.2.15:" + self.registration.scope;
+const CACHE_NAME = "path-of-strength-3.2.18:" + self.registration.scope;
 const APP_SHELL = ["./practice-opening.png",
   "./",
   "./brand-logo.png",

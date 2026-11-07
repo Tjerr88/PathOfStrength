@@ -728,6 +728,7 @@ p,.small{line-height:1.5}
 body.modal-visible{overflow:hidden}
 @media(max-width:360px){.exercise{padding:12px}.rep-set .add-set{margin-left:0}.rep-set{gap:4px}.rep-set .set-number{width:10px}.rep-set input{width:40px}.rep-set .add-set{padding:6px}.daily-lesson{padding:18px 14px}.daily-lesson .lesson-copy{font-size:17px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+.rep-set .remove-set{margin-left:auto;min-width:44px}.rep-set:has(.remove-set){padding-right:2px;column-gap:8px}.exercise-load{grid-column:1/-1;justify-self:start;margin:2px 0 4px;font-weight:500;min-height:44px;padding:7px 10px}.load-help{margin:12px 0}#exerciseLoadCustom[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -2527,9 +2528,9 @@ body.modal-visible{overflow:hidden}
     const card=(name,details,counterKey=null)=>{const image=exerciseImageSrc(name);return '<div class="exercise"><div class="ex-left"><div class="ex-title">'+escapeHTML(name)+(isBigSixExercise(name)?'<span class="pill big-six '+(name==='Two-Arm Swing'?'big-six-variant':'')+'">Big Six</span>':'')+'</div><div class="ex-meta">'+details+'</div>'+(counterKey?setCounter(active,counterKey,name):'')+'</div>'+(image?'<button class="exercise-thumb-btn" data-ex-name="'+escapeHTML(name)+'" data-ex-img="'+image+'"><img class="exercise-thumb" src="'+image+'" alt="'+escapeHTML(name)+'"></button>':'')+'</div>';};
     leftCard.innerHTML='<h2>'+(extras?'Circuit complete ✓':'Today')+'</h2>'+cycleInfo+'<section class="daily-lesson" aria-label="Lesson of the Day"><h3>Lesson of the Day</h3><div class="lesson-copy">'+getTodayLesson()+'</div></section>'+
       (extras?'<p class="small">Your circuit is saved. Do the accessory first, then start the carry timer. Both are optional.</p>'+(session.optional?'<h3>Accessory</h3>'+card(session.optional,formatExtraPrescription(session.optionalBase||session.optional),'accessory'):'')+'<h3>Loaded Carry · 5 minutes</h3>'+card(session.carry,'Switch sides when needed.'):
-      '<details class="warmup">         <summary>Warm-up</summary>         <ul class="warmup-list">           <li>Three way neck</li>           <li>Fingers &amp; Wrist</li>           <li>Elbow Circles</li>           <li>Halo</li>           <li>Egyptian</li>           <li>Hip circles</li>           <li>Toes, Feet, Ankle</li>           <li>Prying Cobra</li>           <li>Frog</li>           <li>Tug Of War Squat</li>         </ul>       </details><h3>Main circuit · '+circuitSeconds/60+' minutes</h3><p class="small">Rest as needed; rest is included in the circuit time.</p><p class="small" style="margin:8px 0">Optional: record each completed set below. For one-sided exercises, count reps per side after completing both sides.</p><div style="display:grid;gap:10px">'+session.circuit.map((item,index)=>card(item.exercise,item.patternLabel+' · '+formatPrescription(item,active.trainingStyle||'strength')+(DOUBLE_BELL_EXERCISES.has(item.baseExercise||item.exercise)?' · 2 × '+active.bellKg+' kg':''),'circuit:'+index)).join('')+'</div><p class="small">After the circuit, choose whether to add an accessory and loaded carry.</p><div class="session-actions"><button id="btnFinish" class="btn primary">Finish circuit</button>'+swapButton()+'</div>');
+      '<details class="warmup">         <summary>Warm-up</summary>         <ul class="warmup-list">           <li>Three way neck</li>           <li>Fingers &amp; Wrist</li>           <li>Elbow Circles</li>           <li>Halo</li>           <li>Egyptian</li>           <li>Hip circles</li>           <li>Toes, Feet, Ankle</li>           <li>Prying Cobra</li>           <li>Frog</li>           <li>Tug Of War Squat</li>         </ul>       </details><h3>Main circuit · '+circuitSeconds/60+' minutes</h3><p class="small">Rest as needed; rest is included in the circuit time.</p><p class="small" style="margin:8px 0">Optional: record each completed set below. For one-sided exercises, count reps per side after completing both sides.</p><div style="display:grid;gap:10px">'+session.circuit.map((item,index)=>card(item.exercise,item.patternLabel+' · '+formatPrescription(item,active.trainingStyle||'strength'),'circuit:'+index)).join('')+'</div><p class="small">After the circuit, choose whether to add an accessory and loaded carry.</p><div class="session-actions"><button id="btnFinish" class="btn primary">Finish circuit</button>'+swapButton()+'</div>');
     leftCard.querySelectorAll('[data-ex-img]').forEach(btn=>btn.onclick=()=>openExercisePreview(btn.dataset.exName,btn.dataset.exImg));
-    bindSetCounters(active.id);
+    bindSetCounters(active.id);bindExerciseLoads(active.id);
     const swap=document.getElementById('btnSwapModality');if(swap)swap.onclick=openModalitySwap;
     bindAdditional();
     if(extras){renderCarryFinishTimer(active);}
@@ -2537,21 +2538,27 @@ body.modal-visible{overflow:hidden}
       timers.circuit=makeTimer(circuitSeconds,(left)=>{const a=loadActive();if(a){a.timers.circuitLeft=left;saveActive(a);}});
       timers.circuit.left=Math.max(0,active.timers?.circuitLeft??circuitSeconds);renderRightTimer('Circuit ('+fmt(circuitSeconds)+')','circuit');
     }
-    if(!extras)document.getElementById('btnFinish').onclick=()=>{
+    if(!extras)document.getElementById('btnFinish').onclick=()=>confirmCircuitFinish(()=>{
       if(timers.circuit)timers.circuit.sync();
       const current=loadActive()||active;
       if(!extras){
         recordCompletionOnce(current);current.circuitCompleted=true;current.extrasChoicePending=true;saveActive(current);
         Object.values(timers).forEach(t=>{try{t?.pause();}catch{}});releaseWakeLock();boot();
       }else completeSession();
-    };
+    });
     setModePill(modeName(active.mode));releaseWakeLock();
   }
 
+  function confirmCircuitFinish(finish){
+    openModal({title:'Finish this circuit?',text:'Save your strength practice and continue to the optional accessories. Your timer keeps running until you confirm.',actionsHTML:'<button id="keepCircuit" class="btn">Keep training</button><button id="confirmCircuit" class="btn primary">Finish circuit</button>'});
+    document.getElementById('keepCircuit').onclick=closeModal;
+    document.getElementById('confirmCircuit').onclick=()=>{closeModal();finish();};
+  }
   function renderExtrasChoice(active){
     renderRightNone();releaseWakeLock();
-    leftCard.innerHTML='<h2>Circuit complete ✓</h2><p>Your strength practice is saved.</p><p class="small">Would you like to add an accessory and loaded carry today?</p><div class="extras-choice"><button id="btnAddExtras" class="btn primary">Add accessories &amp; carry</button><button id="btnFinishWithoutExtras" class="btn">Finish session</button></div>';
+    leftCard.innerHTML='<h2>Circuit complete ✓</h2><p>Your strength practice is saved.</p>'+completionReflection(active.id)+'<div class="hr"></div><p class="small">Would you like to add an accessory and loaded carry today?</p><div class="extras-choice"><button id="btnAddExtras" class="btn primary">Add accessories &amp; carry</button><button id="btnFinishWithoutExtras" class="btn">Finish session</button></div>';
     document.getElementById('btnAddExtras').onclick=()=>{const a=loadActive();if(!a||a.id!==active.id)return;a.extrasChoicePending=false;a.extrasAccepted=true;if(!a.session.optional){const mem=loadMemory(),type=mem.nextExtraType==='hypertrophy'?'hypertrophy':'core';a.session.optionalType=type;a.session.optionalBase=pickExtra(type,mem);a.session.optional=customExerciseName(a.session.optionalBase);mem.nextExtraType=type==='core'?'hypertrophy':'core';saveMemory(mem);}saveActive(a);boot();};
+    bindFeelings(leftCard);
     document.getElementById('btnFinishWithoutExtras').onclick=()=>{const a=loadActive();if(!a||a.id!==active.id)return;a.extrasChoicePending=false;a.carryStatus='skipped';saveActive(a);completeSession();};
   }
   function renderCarryFinishTimer(active){
@@ -2902,7 +2909,7 @@ body.modal-visible{overflow:hidden}
     leftCard.innerHTML = `
       <h2>Session complete ✓</h2>
       <p class="small">${summaryLine}</p>
-      ${completionReflection(a?.id)}
+      ${completionReflection(a?.id,!(a?.extrasAccepted||a?.extrasResume))}
       <div class="hr"></div>
       <div class="row"><button id="btnHome" class="btn primary">Back to start</button>${laterExtrasButton()}${extraSessionButton()}</div>
     `;
@@ -2987,7 +2994,8 @@ body.modal-visible{overflow:hidden}
   function reminderState(){
     const today=todayKey(),a=loadActive(),pending=pendingExtras();
     const practiced=practiceRecords().some(r=>{const d=new Date(r.completedAt),day=r.day||d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');return day===today;})||loadBenchmarkHistory().some(r=>{const d=new Date(r.date);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')===today;});
-    return {config:reminderSettings(),practiceDay:practiced?today:'',extrasDay:pending&&!a?today:'',activeDay:a?.day||''};
+    const savedCircuit=a?.day===today&&a.completionRecorded&&a.circuitCompleted&&a.extrasChoicePending&&(!a.modality||a.modality==='kettlebell');
+    return {config:reminderSettings(),practiceDay:practiced?today:'',extrasDay:(pending&&!a)||savedCircuit?today:'',activeDay:savedCircuit?'':a?.day||''};
   }
   function syncReminders(){try{if(window.BellReminders)BellReminders.update(JSON.stringify(reminderState()));}catch{}}
   function refreshReminderPermission(){const status=document.getElementById('reminderPermission');if(!status)return;const native=!!window.BellReminders,allowed=native&&BellReminders.allowed();status.textContent=!native?'Scheduled notifications are available in the Android app. Your preferences can still be saved here.':allowed?'Notifications are allowed. Android may deliver reminders later to save battery.':'Notifications are blocked. Allow them in Android to receive reminders.';const button=document.getElementById('allowReminders');if(button)button.hidden=!native||allowed;}
@@ -3065,7 +3073,7 @@ body.modal-visible{overflow:hidden}
       }
       localStorage.removeItem("wotb_cycle_focus_v3");
       localStorage.removeItem("wotb_focus_pending_v3");
-      [REMINDERS_KEY,PENDING_EXTRAS_KEY,KB_PATTERN_CYCLE_KEY,POS_PREFS,POS_ROTATION,POS_EQUIPMENT].forEach(k=>localStorage.removeItem(k));
+      [EXERCISE_LOADS_KEY,REMINDERS_KEY,PENDING_EXTRAS_KEY,KB_PATTERN_CYCLE_KEY,POS_PREFS,POS_ROTATION,POS_EQUIPMENT].forEach(k=>localStorage.removeItem(k));
       localStorage.removeItem(LOGBOOK_KEY);
       localStorage.removeItem(CIRCUIT_MINUTES_KEY);
       localStorage.removeItem(WORKDAYS_KEY);
@@ -3159,11 +3167,18 @@ body.modal-visible{overflow:hidden}
   function setsLabel(count){return count===null?'— sets':count+(count===1?' set':' sets');}
   function progressWeight(r,ex){
     if((r.modality||'kettlebell')==='bodyweight')return null;
+    if((r.modality||'kettlebell')==='kettlebell'&&Object.hasOwn(ex,'loadKg'))return Number.isFinite(ex.loadKg)&&ex.loadKg>=0?ex.loadKg:null;
     const v=r.modality==='barbell'?ex.equipment?.weight:r.bellKg;
     return v!==''&&v!=null&&Number.isFinite(Number(v))&&Number(v)>0?Number(v):null;
   }
   function exerciseProgress(r,ex){
     const modality=r.modality||'kettlebell';
+    // A new load is a milestone, never a rep-volume comparison across weights.
+    if(modality==='kettlebell'&&Number.isInteger(ex.reps)&&ex.reps>0){
+      const weight=progressWeight(r,ex);
+      const earlier=readLogbook().filter(old=>old.kind==='training'&&old.id!==r.id&&old.completedAt<r.completedAt&&(old.modality||'kettlebell')==='kettlebell').flatMap(old=>(old.exercises||[]).filter(e=>e.name===ex.name&&!!e.optional===!!ex.optional&&(e.bells||1)===(ex.bells||1)&&Number.isInteger(e.reps)&&e.reps>0).map(e=>progressWeight(old,e))).filter(w=>w!==null);
+      if(weight!==null&&earlier.length&&earlier.every(w=>w<weight))return 'First recorded reps with '+((ex.bells||1)===2?'2 × ':'')+weight+' kg. A new weight milestone.';
+    }
     const previous=readLogbook().filter(old=>old.kind==='training'&&old.id!==r.id&&old.completedAt<(r.completedAt||Date.now()+1)&&(old.modality||'kettlebell')===modality).sort((a,b)=>b.completedAt-a.completedAt).map(old=>({record:old,exercise:old.exercises.find(e=>e.name===ex.name&&!!e.optional===!!ex.optional)})).find(x=>x.exercise);
     if(!previous)return '';
     const old=previous.record,oe=previous.exercise,w=progressWeight(r,ex),ow=progressWeight(old,oe);
@@ -3185,8 +3200,26 @@ body.modal-visible{overflow:hidden}
     const range=repRange(a,key),entries=a.repEntries?.[key]?.length?a.repEntries[key]:[null];
     return entries.map((n,i)=>'<div class="rep-set" data-set="'+i+'"><span class="small set-number">'+(i+1)+'</span><button class="btn" data-step="-1" aria-label="Fewer reps, set '+(i+1)+'" '+(n===range.min?'disabled':'')+'>−</button><input type="number" inputmode="numeric" min="'+range.min+'" max="'+range.max+'" step="1" placeholder="—" value="'+(n??'')+'" aria-label="'+escapeHTML(name)+' set '+(i+1)+' reps"><button class="btn" data-step="1" aria-label="More reps, set '+(i+1)+'" '+(n===range.max?'disabled':'')+'>+</button>'+(i===0?'<button class="btn add-set" data-add-set>Add new set</button>':'<button class="btn remove-set" data-remove-set aria-label="Remove set '+(i+1)+'">×</button>')+'</div>').join('');
   }
+  const EXERCISE_LOADS_KEY='pos_exercise_loads_v1';
+  function validExerciseLoad(v){return v&&['default','bw','custom'].includes(v.mode)&&Number.isFinite(v.kg)&&v.kg>=0&&v.kg<=200&&(v.mode==='bw'?v.kg===0:v.kg>0);}
+  function exerciseLoad(a,key,name){
+    if(a.exerciseLoads?.[key])return a.exerciseLoads[key];
+    const pref=(loadJSON(EXERCISE_LOADS_KEY)||{})[name];
+    return pref?.mode==='bw'?{mode:'bw',kg:0}:pref?.mode==='custom'&&validExerciseLoad(pref)?{...pref}:{mode:'default',kg:a.bellKg};
+  }
+  function loadLabel(a,key,name){const v=exerciseLoad(a,key,name),double=DOUBLE_BELL_EXERCISES.has(name);return v.mode==='bw'?'BW':(double?'2 × ':'')+v.kg+' kg'+(v.mode==='default'?' · Default':'');}
+  function bindExerciseLoads(id){leftCard.querySelectorAll('[data-exercise-load]').forEach(btn=>btn.onclick=()=>{
+    const a=loadActive();if(!a||a.id!==id)return;const key=btn.dataset.exerciseLoad,name=btn.dataset.loadName,v=exerciseLoad(a,key,name);
+    openModal({title:'Exercise weight',text:escapeHTML(name),bodyHTML:'<label class="cal-weight">Load<select id="exerciseLoadMode"><option value="default">Default bell ('+a.bellKg+' kg)</option><option value="bw">Bodyweight</option><option value="custom">Other weight…</option></select></label><label class="cal-weight" id="exerciseLoadCustom">Weight per bell (kg)<input id="exerciseLoadKg" type="number" inputmode="decimal" min="0.5" max="200" step="0.5" value="'+(v.kg||a.bellKg)+'"></label><p class="small load-help">Applies to all recorded sets of this exercise in this session. Your choice is remembered for next time. Default follows your current bell.</p><p id="exerciseLoadError" role="alert"></p>',actionsHTML:'<button id="cancelExerciseLoad" class="btn">Cancel</button><button id="saveExerciseLoad" class="btn primary">Save</button>'});
+    const mode=document.getElementById('exerciseLoadMode'),kg=document.getElementById('exerciseLoadKg');mode.value=v.mode;const update=()=>{document.getElementById('exerciseLoadCustom').hidden=mode.value!=='custom';};mode.onchange=update;update();
+    document.getElementById('cancelExerciseLoad').onclick=closeModal;
+    document.getElementById('saveExerciseLoad').onclick=()=>{const value={mode:mode.value,kg:mode.value==='bw'?0:mode.value==='default'?a.bellKg:Number(kg.value)};if(!validExerciseLoad(value)){document.getElementById('exerciseLoadError').textContent='Enter a weight above 0 and up to 200 kg.';return;}const current=loadActive();if(!current||current.id!==id){closeModal();return;}current.exerciseLoads={...current.exerciseLoads,[key]:value};saveActive(current);const prefs=loadJSON(EXERCISE_LOADS_KEY)||{};prefs[name]=value;saveJSON(EXERCISE_LOADS_KEY,prefs);btn.textContent=loadLabel(current,key,name)+' ▾';closeModal();};
+  });}
   function setCounter(a,key,name){
-    return '<div class="rep-counter" data-rep-counter="'+key+'" data-rep-name="'+escapeHTML(name)+'"><div data-set-rows>'+repSetRows(a,key,name)+'</div><span class="small" data-reps aria-live="polite">'+(repCountValue(a,key)==null?'— reps':repsLabel(repCountValue(a,key)))+'</span></div>';
+    const kb=!a.modality||a.modality==='kettlebell';
+    if(kb&&!a.exerciseLoads?.[key]){a.exerciseLoads={...a.exerciseLoads,[key]:exerciseLoad(a,key,name)};saveActive(a);}
+    const loadControl=kb?'<button class="btn exercise-load" data-exercise-load="'+key+'" data-load-name="'+escapeHTML(name)+'" aria-label="Weight for '+escapeHTML(name)+'">'+loadLabel(a,key,name)+' ▾</button>':'';
+    return loadControl+'<div class="rep-counter" data-rep-counter="'+key+'" data-rep-name="'+escapeHTML(name)+'"><div data-set-rows>'+repSetRows(a,key,name)+'</div><span class="small" data-reps aria-live="polite">'+(repCountValue(a,key)==null?'— reps':repsLabel(repCountValue(a,key)))+'</span></div>';
   }
   function bindSetCounters(id){
     leftCard.querySelectorAll('[data-rep-counter]').forEach(row=>{
@@ -3217,8 +3250,8 @@ body.modal-visible{overflow:hidden}
     const training=a.mode==='FULL'||a.mode==='MINI';
     const record={id:a.id,day:a.day,completedAt:a.completedAt||Date.now(),kind:training?'training':a.mode==='ZONE2'?'zone2':a.mode==='WALK'?'walking':'recovery',focus:training?(a.trainingStyle||'strength'):null,bellKg:training?a.bellKg:null,circuitSeconds:training?(a.circuitSeconds||1200):null,exercises:[]};
     if(training){
-      record.exercises=a.session.circuit.map((item,i)=>({name:item.exercise,sets:setCountValue(a,'circuit:'+i),reps:repCountValue(a,'circuit:'+i),prescription:formatPrescription(item,a.trainingStyle||'strength'),bells:DOUBLE_BELL_EXERCISES.has(item.baseExercise||item.exercise)?2:1}));
-      if(a.session.optional)record.exercises.push({name:a.session.optional,sets:setCountValue(a,'accessory'),reps:repCountValue(a,'accessory'),prescription:formatExtraPrescription(a.session.optionalBase||a.session.optional),optional:true});
+      record.exercises=a.session.circuit.map((item,i)=>({name:item.exercise,...(a.exerciseLoads?.['circuit:'+i]?{loadKg:a.exerciseLoads['circuit:'+i].kg}:{}),sets:setCountValue(a,'circuit:'+i),reps:repCountValue(a,'circuit:'+i),prescription:formatPrescription(item,a.trainingStyle||'strength'),bells:DOUBLE_BELL_EXERCISES.has(item.baseExercise||item.exercise)?2:1}));
+      if(a.session.optional)record.exercises.push({name:a.session.optional,...(a.exerciseLoads?.accessory?{loadKg:a.exerciseLoads.accessory.kg}:{}),sets:setCountValue(a,'accessory'),reps:repCountValue(a,'accessory'),prescription:formatExtraPrescription(a.session.optionalBase||a.session.optional),optional:true});
     }
     if(training&&(a.mode==='FULL'||a.extrasChoicePending||a.extrasAccepted||a.carryStatus)&&(!a.modality||a.modality==='kettlebell')&&a.session.carry){record.carry={name:a.session.carry,status:a.carryStatus||'pending',durationSeconds:Math.max(0,Math.min(DUR.carrySec,DUR.carrySec-(a.timers?.carryLeft??DUR.carrySec)))};}
     if(a.mode==='ZONE2'){record.durationSeconds=a.durationSeconds;record.activity=a.activity;record.manualEntry=!!a.manualEntry;}
@@ -3243,7 +3276,7 @@ body.modal-visible{overflow:hidden}
     const body=shown.map(r=>{
       const title=r.kind==='zone2'?'Zone 2':r.kind==='training'?'Training':r.kind==='walking'?'Walking':r.kind==='bell-test'?'Bell Test':'Active Recovery';
       const detail=r.kind==='zone2'?escapeHTML(r.activity)+' · '+r.durationSeconds/60+' min'+(r.supplemental?' · Additional session':''):r.kind==='training'&&r.modality&&r.modality!=='kettlebell'?MODALITY_LABEL[r.modality]+' '+escapeHTML(variantLabel(r.modality,r.variant||''))+' · '+(r.modality==='barbell'?'3 × 3–5 reps':escapeHTML(r.focus)+' · 20 min'):r.kind==='training'?escapeHTML(r.focus)+' · '+r.circuitSeconds/60+' min · Bell: '+r.bellKg+' kg':r.kind==='bell-test'?r.bellKg+' kg · '+r.score+'%'+(r.mastered?' · Passed':''):r.kind==='recovery'?escapeHTML(recoveryRoutineLabel(r.recoveryRoutine)):'';
-      return '<details class="log-entry"><summary><strong>'+title+'</strong><br><span class="small">'+escapeHTML(new Date(r.completedAt).toLocaleString('en-GB'))+'</span></summary><p class="small">'+detail+'</p>'+(validRecoveryRatings(r.recoveryRatings)?'<p class="small">Check-in · '+recoveryRatingsText(r.recoveryRatings)+'</p>':'')+feelingControls(r)+r.exercises.map(ex=>'<div class="log-exercise"><strong>'+escapeHTML(ex.name)+'</strong><div class="small">'+(ex.optional?'Optional · ':'')+escapeHTML(ex.prescription||'')+(ex.equipment?' · '+escapeHTML(ex.equipment.weight??'—')+' kg · Bench: '+escapeHTML(ex.equipment.bench||'—')+' · Rack: '+escapeHTML(ex.equipment.rack||'—'):'')+(ex.bells===2?' · 2 × '+r.bellKg+' kg':'')+'</div><div>'+(ex.reps!=null?repsLabel(ex.reps):Number.isInteger(ex.sets)?setsLabel(ex.sets)+' (legacy; reps not recorded)':'Reps not recorded')+'</div>'+(exerciseProgress(r,ex)?'<p class="small exercise-progress">'+escapeHTML(exerciseProgress(r,ex))+'</p>':'')+'</div>').join('')+(r.carry?'<div class="log-exercise"><strong>'+escapeHTML(r.carry.name)+'</strong><div class="small">Loaded carry · '+(r.carry.status==='completed'?'Completed · '+fmt(r.carry.durationSeconds):r.carry.status==='skipped'?'Skipped':'Not finished')+'</div></div>':'')+'</details>';
+      return '<details class="log-entry"><summary><strong>'+title+'</strong><br><span class="small">'+escapeHTML(new Date(r.completedAt).toLocaleString('en-GB'))+'</span></summary><p class="small">'+detail+'</p>'+(validRecoveryRatings(r.recoveryRatings)?'<p class="small">Check-in · '+recoveryRatingsText(r.recoveryRatings)+'</p>':'')+feelingControls(r)+r.exercises.map(ex=>'<div class="log-exercise"><strong>'+escapeHTML(ex.name)+'</strong><div class="small">'+(ex.optional?'Optional · ':'')+escapeHTML(ex.prescription||'')+(ex.equipment?' · '+escapeHTML(ex.equipment.weight??'—')+' kg · Bench: '+escapeHTML(ex.equipment.bench||'—')+' · Rack: '+escapeHTML(ex.equipment.rack||'—'):'')+(Object.hasOwn(ex,'loadKg')?' · '+(ex.loadKg===0?'BW':(ex.bells===2?'2 × ':'')+ex.loadKg+' kg'):(ex.bells===2?' · 2 × '+r.bellKg+' kg':''))+'</div><div>'+(ex.reps!=null?repsLabel(ex.reps):Number.isInteger(ex.sets)?setsLabel(ex.sets)+' (legacy; reps not recorded)':'Reps not recorded')+'</div>'+(exerciseProgress(r,ex)?'<p class="small exercise-progress">'+escapeHTML(exerciseProgress(r,ex))+'</p>':'')+'</div>').join('')+(r.carry?'<div class="log-exercise"><strong>'+escapeHTML(r.carry.name)+'</strong><div class="small">Loaded carry · '+(r.carry.status==='completed'?'Completed · '+fmt(r.carry.durationSeconds):r.carry.status==='skipped'?'Skipped':'Not finished')+'</div></div>':'')+'</details>';
     }).join('');
     openModal({title:'Training logbook',text:records.length+' recorded sessions. Rep counts are optional. For unilateral exercises, record reps per side after completing both sides. Legacy set counts are not converted. Comparisons describe logged work, not measured strength gains.',bodyHTML:body||'<p>No sessions recorded yet. New practices will appear here; previous Bell Tests remain available.</p>',actionsHTML:(page>0?'<button id="logPrevious" class="btn">Newer</button>':'')+(start+15<records.length?'<button id="logNext" class="btn">Older</button>':'')+'<button id="logClose" class="btn">Back</button>'});
     bindFeelings(document.getElementById('modalBody'));
@@ -3251,7 +3284,7 @@ body.modal-visible{overflow:hidden}
   }
   function showDataMessage(title,text){openModal({title,text:escapeHTML(text),actionsHTML:'<button id="dataDone" class="btn">Back</button>'});document.getElementById('dataDone').onclick=openBackupSettings;}
   function captureStorage(){const data={};BACKUP_KEYS.forEach(key=>{const value=localStorage.getItem(key);if(value!==null)data[key]=value;});return data;}
-  function createBackup(){syncWidget();return JSON.stringify({app:'way-of-the-bell',schema:1,createdAt:new Date().toISOString(),version:'3.2.15',data:captureStorage()},null,2);}
+  function createBackup(){syncWidget();return JSON.stringify({app:'way-of-the-bell',schema:1,createdAt:new Date().toISOString(),version:'3.2.18',data:captureStorage()},null,2);}
   const MAX_BACKUP_BYTES=4*1024*1024;
   function validateBackup(text){
     if(typeof text!=='string'||new Blob([text]).size>MAX_BACKUP_BYTES)throw Error('The backup is too large (maximum 4 MB).');
@@ -3275,6 +3308,7 @@ body.modal-visible{overflow:hidden}
     }
     const get=key=>Object.hasOwn(backup.data,key)?JSON.parse(backup.data[key]):null;
     const heaviest=backup.data[HEAVIEST_BELL_KEY];if(heaviest!==undefined&&(!Number.isInteger(Number(heaviest))||Number(heaviest)<4||Number(heaviest)>100))throw Error("Invalid heaviest bell setting.");
+    const loads=get(EXERCISE_LOADS_KEY);if(loads&&(!plain(loads)||!Object.values(loads).every(validExerciseLoad)))throw Error('Invalid exercise weights.');
     const log=get(LOGBOOK_KEY)||[];
     const countValid=x=>x===null||(Number.isInteger(x)&&x>=0&&x<=999);
     const repsValid=x=>x===null||(Number.isInteger(x)&&x>=0&&x<=9999);
@@ -3283,6 +3317,7 @@ body.modal-visible{overflow:hidden}
     const ids=new Set();
     for(const r of log){
       if(!plain(r)||typeof r.id!=='string'||ids.has(r.id)||!Number.isFinite(r.completedAt)||!['training','walking','recovery','zone2'].includes(r.kind)||!Array.isArray(r.exercises)||!r.exercises.every(ex=>plain(ex)&&typeof ex.name==='string'&&countValid(ex.sets)&&(ex.reps===undefined||repsValid(ex.reps))))throw Error('Invalid training logbook.');ids.add(r.id);
+      if(r.exercises.some(ex=>ex.loadKg!==undefined&&(!Number.isFinite(ex.loadKg)||ex.loadKg<0||ex.loadKg>200)))throw Error('Invalid logged exercise weight.');
       if(r.recoveryRoutine!==undefined&&!validRecoveryRoutine(r.recoveryRoutine))throw Error('Invalid recovery routine.');
       if(r.carry&&(!plain(r.carry)||typeof r.carry.name!=='string'||!['pending','completed','skipped'].includes(r.carry.status)||!Number.isFinite(r.carry.durationSeconds)||r.carry.durationSeconds<0||r.carry.durationSeconds>300))throw Error('Invalid carry record.');
       if(r.kind==='zone2'&&(!Number.isInteger(r.durationSeconds)||r.durationSeconds<60||r.durationSeconds>18000||!['Walking','Cycling','Rowing','Other'].includes(r.activity)))throw Error('Invalid Zone 2 record.');
@@ -3297,6 +3332,7 @@ body.modal-visible{overflow:hidden}
       if(a.supplemental!==undefined&&typeof a.supplemental!=='boolean')throw Error('Invalid extra session.');
       if(a.mode==='ZONE2'&&(a.phase!=='ZONE2'||!Number.isInteger(a.plannedSeconds)||a.plannedSeconds<60||a.plannedSeconds>18000||!Number.isFinite(a.timers.zone2Left)||a.timers.zone2Left<0||a.timers.zone2Left>a.plannedSeconds||!['Walking','Cycling','Rowing','Other'].includes(a.activity)))throw Error('Invalid Zone 2 session.');
       if(a.phase==='TRAINING'&&(!plain(a.session)||!Array.isArray(a.session.circuit)||!a.session.circuit.every(ex=>plain(ex)&&typeof ex.exercise==='string')))throw Error('Invalid active exercises.');
+      if(a.exerciseLoads&&(!plain(a.exerciseLoads)||!Object.values(a.exerciseLoads).every(validExerciseLoad)))throw Error('Invalid session exercise weights.');
       if(a.repEntries&&(!plain(a.repEntries)||!Object.entries(a.repEntries).every(([key,entries])=>Array.isArray(entries)&&entries.length<=3333&&entries.every(n=>n===null||(Number.isInteger(n)&&n>=repRange(a,key).min&&n<=repRange(a,key).max))&&repTotal(entries)===(a.repCounts?.[key]??null))))throw Error('Invalid logged rep sets.');
       if(a.repCounts&&(!plain(a.repCounts)||!Object.values(a.repCounts).every(repsValid)))throw Error('Invalid rep counts.');
       if(a.setCounts&&(!plain(a.setCounts)||!Object.values(a.setCounts).every(countValid)))throw Error('Invalid set counts.');
@@ -3362,9 +3398,9 @@ body.modal-visible{overflow:hidden}
     };
   }
 
-  const BACKUP_KEYS=["pos_reminders_v1","pos_pending_extras_v1","pos_heaviest_bell_v1","pos_monthly_v1","pos_challenge_v1","pos_kb_pattern_cycle_v1","pos_preferences_v1","pos_rotation_v1","pos_equipment_v1","dtt_memory_v3","dtt_active_v2","dtt_day_v2","dtt_train_count_v1","cw_progression_full_count_v1","dtt_full_streak_v1","cw_practice_mode_v1","cw_training_style_v1","cw_kb_only_v1","cw_hypertrophy_queue_v1","cw_bell_level_v1","wotb_start_calibration_v1","wotb_onboarding_v1","wotb_zen_seconds_v1","cw_lesson_day_v3","cw_lesson_today_v3","wotb_exercise_settings_v1","wotb_benchmark_cycle_v2","wotb_benchmark_history_v2","wotb_benchmark_draft_v2","wotb_benchmark_nudge_v2","wotb_current_bell_kg_v2","wotb_benchmark_rest_until_v2","wotb_calibration_history_v2","wotb_circuit_minutes_v1","cw_lessons_bag_v4","wotb_workdays_v1","wotb_workday_override_v1","wotb_logbook_v1","wotb_cycle_focus_v3","wotb_focus_pending_v3","wotb_last_training_v1","wotb_last_recovery_v1","dtt_pull_mode_v1"];
+  const BACKUP_KEYS=["pos_exercise_loads_v1","pos_reminders_v1","pos_pending_extras_v1","pos_heaviest_bell_v1","pos_monthly_v1","pos_challenge_v1","pos_kb_pattern_cycle_v1","pos_preferences_v1","pos_rotation_v1","pos_equipment_v1","dtt_memory_v3","dtt_active_v2","dtt_day_v2","dtt_train_count_v1","cw_progression_full_count_v1","dtt_full_streak_v1","cw_practice_mode_v1","cw_training_style_v1","cw_kb_only_v1","cw_hypertrophy_queue_v1","cw_bell_level_v1","wotb_start_calibration_v1","wotb_onboarding_v1","wotb_zen_seconds_v1","cw_lesson_day_v3","cw_lesson_today_v3","wotb_exercise_settings_v1","wotb_benchmark_cycle_v2","wotb_benchmark_history_v2","wotb_benchmark_draft_v2","wotb_benchmark_nudge_v2","wotb_current_bell_kg_v2","wotb_benchmark_rest_until_v2","wotb_calibration_history_v2","wotb_circuit_minutes_v1","cw_lessons_bag_v4","wotb_workdays_v1","wotb_workday_override_v1","wotb_logbook_v1","wotb_cycle_focus_v3","wotb_focus_pending_v3","wotb_last_training_v1","wotb_last_recovery_v1","dtt_pull_mode_v1"];
   const ARRAY_BACKUP_KEYS=["wotb_logbook_v1","wotb_workdays_v1","wotb_benchmark_history_v2","wotb_calibration_history_v2"];
-  const JSON_BACKUP_KEYS=["pos_reminders_v1","pos_pending_extras_v1","pos_monthly_v1","pos_challenge_v1","pos_kb_pattern_cycle_v1","pos_preferences_v1","pos_rotation_v1","pos_equipment_v1","dtt_memory_v3","dtt_active_v2","dtt_day_v2","dtt_train_count_v1","cw_progression_full_count_v1","dtt_full_streak_v1","cw_hypertrophy_queue_v1","wotb_exercise_settings_v1","wotb_benchmark_cycle_v2","wotb_benchmark_draft_v2","wotb_workday_override_v1","wotb_logbook_v1","wotb_workdays_v1","wotb_benchmark_history_v2","wotb_calibration_history_v2"];
+  const JSON_BACKUP_KEYS=["pos_exercise_loads_v1","pos_reminders_v1","pos_pending_extras_v1","pos_monthly_v1","pos_challenge_v1","pos_kb_pattern_cycle_v1","pos_preferences_v1","pos_rotation_v1","pos_equipment_v1","dtt_memory_v3","dtt_active_v2","dtt_day_v2","dtt_train_count_v1","cw_progression_full_count_v1","dtt_full_streak_v1","cw_hypertrophy_queue_v1","wotb_exercise_settings_v1","wotb_benchmark_cycle_v2","wotb_benchmark_draft_v2","wotb_workday_override_v1","wotb_logbook_v1","wotb_workdays_v1","wotb_benchmark_history_v2","wotb_calibration_history_v2"];
   window.pollBellFiles=()=>{try{if(!window.BellFiles)return;const raw=BellFiles.takeResult();if(!raw)return;const r=JSON.parse(raw);if(r.kind==="import")window.receiveBellBackup(r.text);else window.bellFileResult(r.ok,r.message);}catch(e){showDataMessage("Backup error","Please select the file again.");}};
 
   const POS_PREFS='pos_preferences_v1', POS_ROTATION='pos_rotation_v1', POS_EQUIPMENT='pos_equipment_v1';
@@ -3542,9 +3578,9 @@ body.modal-visible{overflow:hidden}
   function deferMonthly(){const s=monthlyState(),next=new Date();next.setHours(0,0,0,0);next.setDate(next.getDate()+1);s.deferredUntil=next.getTime();saveJSON(MONTHLY_KEY,s);closeModal();boot();}
   function renderMonthlyPrompt(){const el=document.getElementById('monthlyCard');if(!el)return;el.hidden=!!loadActive()||!monthlyDue();if(el.hidden)return;el.innerHTML='<strong>A moment to reflect</strong><p class="small">Your monthly check-in is ready. Two minutes, at your own pace.</p><div class="row"><button id="monthlyOpen" class="btn">Check in</button><button id="monthlyLater" class="btn">Later</button></div>';document.getElementById('monthlyOpen').onclick=openMonthlyCheckin;document.getElementById('monthlyLater').onclick=deferMonthly;}
   function welcomeBack(){const last=readLogbook().filter(r=>r.kind==='training').reduce((n,r)=>Math.max(n,r.completedAt),0);return last&&Date.now()-last>=7*86400000?'<section class="daily-lesson"><h3>Welcome back</h3><p>Your earlier work is still here. No catching up needed. Start with how you feel today.</p></section>':'';}
-  function feelingControls(r){if(!r||r.kind==='bell-test')return '';return '<div class="session-feeling" data-feeling-id="'+escapeHTML(r.id)+'"><p class="small">How did this feel? <span>Optional</span></p><div class="row">'+[['light','Light'],['good','Good'],['heavy','Heavy']].map(([v,label])=>'<button class="btn '+(r.feeling===v?'primary':'')+'" data-feeling="'+v+'" aria-pressed="'+(r.feeling===v)+'">'+label+'</button>').join('')+'<button class="btn" data-feeling="">Clear</button></div><p class="small" data-feeling-status role="status">'+(r.feeling?'Saved. No change to your program.':'')+'</p></div>';}
+  function feelingControls(r){if(!r||r.kind==='bell-test')return '';return '<div class="session-feeling" data-feeling-id="'+escapeHTML(r.id)+'"><p class="small">'+(r.kind==='training'&&(r.modality||'kettlebell')==='kettlebell'?'How did the circuit feel?':'How did this feel?')+' <span>Optional</span></p><div class="row">'+[['light','Light'],['good','Good'],['heavy','Heavy']].map(([v,label])=>'<button class="btn '+(r.feeling===v?'primary':'')+'" data-feeling="'+v+'" aria-pressed="'+(r.feeling===v)+'">'+label+'</button>').join('')+'<button class="btn" data-feeling="">Clear</button></div><p class="small" data-feeling-status role="status">'+(r.feeling?'Saved. No change to your program.':'')+'</p></div>';}
   function bindFeelings(root){root?.querySelectorAll('[data-feeling-id]').forEach(row=>row.querySelectorAll('[data-feeling]').forEach(button=>button.onclick=()=>{const logs=readLogbook(),r=logs.find(x=>x.id===row.dataset.feelingId);if(!r)return;if(button.dataset.feeling)r.feeling=button.dataset.feeling;else delete r.feeling;saveJSON(LOGBOOK_KEY,logs);row.querySelectorAll('[data-feeling]').forEach(b=>{const selected=!!r.feeling&&b.dataset.feeling===r.feeling;b.classList.toggle('primary',selected);b.setAttribute('aria-pressed',String(selected));});row.querySelector('[data-feeling-status]').textContent=r.feeling?'Saved. No change to your program.':'Cleared.';}));}
-  function completionReflection(id){const r=readLogbook().find(r=>r.id===id);return r?positiveProgress(r)+feelingControls(r):'';}
+  function completionReflection(id,includeFeeling=true){const r=readLogbook().find(r=>r.id===id);return r?positiveProgress(r)+(includeFeeling?feelingControls(r):''):'';}
   function openMonthlyCheckin(){
     const state=monthlyState(),current=state.entries.find(e=>e.month===monthKey())||{},now=new Date(),from=new Date(now.getFullYear(),now.getMonth()-1,1).getTime(),to=new Date(now.getFullYear(),now.getMonth(),1).getTime();
     const logs=readLogbook().filter(r=>r.completedAt>=from&&r.completedAt<to),strength=logs.filter(r=>r.kind==='training').length,zone=logs.filter(r=>r.kind==='zone2').length,recovery=logs.filter(r=>['recovery','walking'].includes(r.kind)).length;
