@@ -1,4 +1,4 @@
-const CACHE_NAME = "path-of-strength-v37";
+const CACHE_NAME = "path-of-strength-v31";
 const APP_SHELL = [
   "./",
   "./practice-opening.png",

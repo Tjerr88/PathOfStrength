@@ -10,6 +10,11 @@ UPLOAD
 4. Allow index.html, manifest.json and service-worker.js to replace the old versions.
 5. Commit the changes.
 
+OPTIONAL PRACTICE READER
+Upload reader.html too. After Pages republishes, open /reader.html to inspect a
+backup on your device. The backup is chosen locally in the browser and is never
+uploaded to GitHub.
+
 FILES THAT MUST BE PRESENT
 - index.html
 - manifest.json
