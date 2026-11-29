@@ -1,34 +1,12 @@
-PATH OF STRENGTH - FLAT GITHUB PAGES PACKAGE
+Path Of Strength 3.0.2 — GitHub Pages
 
-All files in this folder belong in the root of your GitHub repository.
-There is no assets folder.
+Pak de ZIP uit en plaats de inhoud in dezelfde publicatiemap als de bestaande index.html.
+Publiceer alle bestanden samen in één commit. De URL, het webmanifest-ID en de
+opslagsleutels blijven zo gelijk voor bestaande gebruikers.
 
-UPLOAD
-1. Open the Path Of Strength repository on GitHub.
-2. Choose Add file > Upload files.
-3. Upload every file from this folder.
-4. Allow index.html, manifest.json and service-worker.js to replace the old versions.
-5. Commit the changes.
+Open de app na publicatie eenmaal online. De browser haalt de complete offlineversie op.
+Bij een update kan de vorige versie in geopende tabbladen actief blijven.
+Sluit na de download alle tabbladen en geïnstalleerde vensters van de app en open de app opnieuw.
+De back-uplezer staat op reader.html naast index.html en leest een lokaal JSON-bestand.
 
-OPTIONAL PRACTICE READER
-Upload reader.html too. After Pages republishes, open /reader.html to inspect a
-backup on your device. The backup is chosen locally in the browser and is never
-uploaded to GitHub.
-
-FILES THAT MUST BE PRESENT
-- index.html
-- manifest.json
-- service-worker.js
-- brand-logo.png
-- scene-temple.jpg
-- scene-carry.jpg
-- favicon-64.png
-- icon-192.png
-- icon-512.png
-- icon-maskable-512.png
-
-After GitHub Pages republishes, open the repository's Pages URL.
-The app is self-contained and works from a GitHub Pages project subpath.
-
-Android installation:
-Open the website in Chrome on Android and choose Install app.
+Bij een volgende handmatige release: werk de bestandenlijst en RELEASE in service-worker.js bij.

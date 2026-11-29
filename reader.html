@@ -58,5 +58,6 @@
   const input=$('file'),drop=$('drop');input.onchange=()=>input.files[0]&&load(input.files[0]);$('again').onclick=()=>input.click();['dragenter','dragover'].forEach(type=>drop.addEventListener(type,event=>{event.preventDefault();drop.classList.add('drag')}));['dragleave','drop'].forEach(type=>drop.addEventListener(type,event=>{event.preventDefault();drop.classList.remove('drag')}));drop.addEventListener('drop',event=>{const file=event.dataTransfer.files[0];if(file)load(file)})
 })();
 </script>
+<script src="register-offline.js"></script>
 </body>
 </html>
