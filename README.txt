@@ -1,4 +1,4 @@
-Path Of Strength 3.0.2 — GitHub Pages
+Path Of Strength 3.0.3 — GitHub Pages
 
 Pak de ZIP uit en plaats de inhoud in dezelfde publicatiemap als de bestaande index.html.
 Publiceer alle bestanden samen in één commit. De URL, het webmanifest-ID en de

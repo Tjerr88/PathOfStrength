@@ -73,32 +73,48 @@
   const FINISHER_CARRIES = ["Farmer Carry","Front Rack Carry","Overhead Carry"];
   const FINISHER_BALLISTIC_PULL = ["Two-Arm Swing","One-Arm Swing","Snatch"];
   const FINISHER_BALLISTIC_PUSH = ["Jerk","Push Press","Double Long Cycle"];
+  const FINISHER_KINDS = ['carry', 'ballistic-pull', 'ballistic-push'];
   const FINISHER_ROTATION_KEY = 'pos_finisher_rotation_v1';
   const FINISHER_MINUTES_KEY = 'pos_finisher_minutes_v1';
   function getFinisherMinutes(){const value=Number(localStorage.getItem(FINISHER_MINUTES_KEY));return [6,8,10].includes(value)?value:8;}
   function finisherKindLabel(kind){return kind==='ballistic-pull'?'Ballistic Pull':kind==='ballistic-push'?'Ballistic Push':'Loaded Carry';}
   function finisherPool(kind){return kind==='ballistic-pull'?FINISHER_BALLISTIC_PULL:kind==='ballistic-push'?FINISHER_BALLISTIC_PUSH:FINISHER_CARRIES;}
-  function loadFinisherRotation(){const state=loadJSON(FINISHER_ROTATION_KEY);return state&&Number.isInteger(state.next)&&state.next>=0&&state.next<3?state:{next:0};}
-  function advanceFinisherRotation(active){
-    if(!active||!['FULL','MINI'].includes(active.mode)||(active.modality&&active.modality!=='kettlebell')||!active.session?.finisher)return;
-    const state=loadFinisherRotation();if(state.lastSessionId===active.id)return;
-    saveJSON(FINISHER_ROTATION_KEY,{next:(Number(active.session.finisher.rotationIndex)+1)%3,lastSessionId:active.id});
+  function chooseFinisherName(kind, completed){
+    const pool = finisherPool(kind);
+    const last = completed.find(record => record.finisher.kind === kind)?.finisher.name;
+    if (kind === 'ballistic-pull') {
+      const gaps = ['One-Arm Swing', 'Snatch'].map(name => {
+        const index = completed.findIndex(record => record.finisher.name === name);
+        return {name, gap: index < 0 ? Infinity : index};
+      });
+      const longest = Math.max(...gaps.map(item => item.gap));
+      if (longest >= 4) return choice(gaps.filter(item => item.gap === longest).map(item => item.name));
+    }
+    return choice(pool.filter(name => name !== last));
   }
-  function lastFinisherName(kind){
-    return completedKettlebellRecords().map(record=>record.finisher).find(finisher=>finisher?.kind===kind&&typeof finisher.name==='string')?.name||null;
-  }
-  function finisherGap(name){const index=completedKettlebellRecords().findIndex(record=>record.finisher?.name===name);return index<0?Infinity:index;}
   function previousFinisherReps(name){
     const rounds=readLogbook().filter(record=>record.kind==='training'&&record.finisher?.name===name&&record.finisher.status==='completed'&&Array.isArray(record.finisher.setReps)&&record.finisher.setReps.length).sort((a,b)=>b.completedAt-a.completedAt)[0]?.finisher?.setReps;
     return rounds?.length?'Previous: '+rounds.join(' · ')+' reps':'';
   }
   function createFinisher(){
-    const state=loadFinisherRotation(),kinds=['carry','ballistic-pull','ballistic-push'],kind=kinds[state.next],pool=finisherPool(kind),last=lastFinisherName(kind),choices=pool.filter(name=>name!==last);
-    // The two single-bell Big Six ballistics alternate whenever they are due;
-    // Two-Arm Swing remains a welcome variation, not a way for a root to vanish.
-    const due=kind==='ballistic-pull'?['One-Arm Swing','Snatch'].map(name=>({name,gap:finisherGap(name)})).filter(item=>item.gap>=4):[];
-    const name=due.length?choice(due.filter(item=>item.gap===Math.max(...due.map(item=>item.gap))).map(item=>item.name)):choice(choices.length?choices:pool);
-    return {kind,name,rotationIndex:state.next,minutes:getFinisherMinutes()};
+    const records = completedKettlebellRecords().filter(r => FINISHER_KINDS.includes(r.finisher?.kind));
+    const finishTime = r => r.finisher.completedAt ?? r.completedAt;
+    const completed = records.filter(r => r.finisher.status === 'completed').sort((a,b) => finishTime(b) - finishTime(a));
+    const last = completed[0];
+    const saved = loadJSON(FINISHER_ROTATION_KEY) || {};
+    // Old versions moved the cursor when saving the circuit. Recover the actual turn from the log.
+    let next = [0,1,2].includes(saved.next) ? saved.next : 0;
+    if (last) next = (FINISHER_KINDS.indexOf(last.finisher.kind) + 1) % FINISHER_KINDS.length;
+    else if (records.length) next = FINISHER_KINDS.indexOf(records[0].finisher.kind);
+    const kind = FINISHER_KINDS[next];
+    let name = saved.pendingName;
+    if (saved.lastSessionId !== last?.id || saved.next !== next || !finisherPool(kind).includes(name)) {
+      const offered = records.find(r => r.finisher.kind === kind && r.finisher.status !== 'completed' &&
+        (!last || r.completedAt >= finishTime(last)) && finisherPool(kind).includes(r.finisher.name));
+      name = offered?.finisher.name ?? chooseFinisherName(kind, completed);
+      saveJSON(FINISHER_ROTATION_KEY, {next, pendingName:name, lastSessionId:last?.id});
+    }
+    return {kind, name, rotationIndex:next, minutes:getFinisherMinutes()};
   }
   const UNILATERAL_EXERCISES = new Set([
     "Reverse Lunge","Side Lunge / Cossack","Bulgarian Split Squat","Step-up","Skater Squat","Box Pistol",
@@ -2018,7 +2034,7 @@
   }
   function renderExtrasChoice(active){
     renderRightNone();releaseWakeLock();
-    leftCard.innerHTML='<h2>Circuit complete ✓</h2><p>Your strength practice is saved.</p>'+completionReflection(active.id)+'<div class="hr"></div><p class="small">Would you like to add an accessory and today’s '+escapeHTML(finisherKindLabel(active.session.finisher?.kind||'carry'))+' Finisher?</p><div class="extras-choice"><button id="btnAddExtras" class="btn primary">Add accessory &amp; Finisher</button><button id="btnFinishWithoutExtras" class="btn">Finish session</button></div>';
+    leftCard.innerHTML='<h2>Circuit complete ✓</h2><p>Your strength practice is saved.</p>'+completionReflection(active.id)+'<div class="hr"></div><p class="small">Would you like to add an accessory and today’s '+escapeHTML(finisherKindLabel(active.session.finisher?.kind||'carry'))+' Finisher? If you skip it, the same Finisher returns next time.</p><div class="extras-choice"><button id="btnAddExtras" class="btn primary">Add accessory &amp; Finisher</button><button id="btnFinishWithoutExtras" class="btn">Finish session</button></div>';
     document.getElementById('btnAddExtras').onclick=()=>{const a=loadActive();if(!a||a.id!==active.id)return;a.extrasChoicePending=false;a.extrasAccepted=true;if(!a.session.optional){const mem=loadMemory(),type=mem.nextExtraType==='hypertrophy'?'hypertrophy':'core';a.session.optionalType=type;a.session.optionalBase=pickExtra(type,mem);a.session.optional=customExerciseName(a.session.optionalBase);mem.nextExtraType=type==='core'?'hypertrophy':'core';saveMemory(mem);}saveActive(a);boot();};
     bindFeelings(leftCard);
     document.getElementById('btnFinishWithoutExtras').onclick=()=>{const a=loadActive();if(!a||a.id!==active.id)return;a.extrasChoicePending=false;a.finisherStatus='skipped';saveActive(a);completeSession();};
@@ -2342,7 +2358,7 @@
     if(!active) return;
     sessionIdentity(active);
     if(active.completionRecorded){if(readLogbook().some(r=>r.id===active.id))writePracticeLog(active);return;}
-    active.completedAt=Date.now();writePracticeLog(active);advancePatternCycle(active);advanceFinisherRotation(active);advanceCapacityRhythm(active);
+    active.completedAt=Date.now();writePracticeLog(active);advancePatternCycle(active);advanceCapacityRhythm(active);
     recordWidgetCompletion(active.mode==='FULL'||active.mode==='MINI'?'training':'recovery');
     if(!active.supplemental&&typeof active.sessionNumber==='number'){countCompletedPracticeSession(active.sessionNumber);countCompletedProgressionTrainingSession(active);}
     active.completionRecorded=true;saveActive(active);
@@ -2764,6 +2780,12 @@
       record.exercises=a.session.circuit.map((item,i)=>({name:item.exercise,sets:setCountValue(a,'circuit:'+i),reps:repCountValue(a,'circuit:'+i),prescription:record.modality==='barbell'?'3 sets × 3–5 reps':formatPrescription(item,a.trainingStyle),equipment:a.equipment?.[item.exercise]||null}));
     }
     const records=readLogbook(),index=records.findIndex(r=>r.id===a.id);
+    const previousFinisher = records[index]?.finisher;
+    if (previousFinisher?.status === 'completed') {
+      record.finisher = previousFinisher;
+    } else if (record.finisher?.status === 'completed') {
+      record.finisher.completedAt = Date.now();
+    }
     if(index>=0&&records[index].feeling)record.feeling=records[index].feeling;
     if(index>=0&&typeof records[index].note==='string'&&records[index].note)record.note=records[index].note;
     if(index<0)records.push(record);else records[index]=record;
@@ -2812,6 +2834,7 @@
     if (minutes !== undefined && !['6', '8', '10'].includes(minutes)) throw Error('Invalid finisher duration.');
     const finisherRotation = get(FINISHER_ROTATION_KEY);
     if (finisherRotation && (![0, 1, 2].includes(finisherRotation.next) ||
+        (finisherRotation.pendingName !== undefined && !finisherPool(FINISHER_KINDS[finisherRotation.next]).includes(finisherRotation.pendingName)) ||
         (finisherRotation.lastSessionId !== undefined && typeof finisherRotation.lastSessionId !== 'string'))) {
       throw Error('Invalid finisher rotation.');
     }
@@ -2827,6 +2850,7 @@
       if(!plain(r)||typeof r.id!=='string'||ids.has(r.id)||!Number.isFinite(r.completedAt)||!['training','bell-test','walking','recovery','zone2'].includes(r.kind)||!Array.isArray(r.exercises)||!r.exercises.every(ex=>plain(ex)&&typeof ex.name==='string'&&countValid(ex.sets)&&(ex.reps===undefined||repsValid(ex.reps))&&(ex.setReps===undefined||(Array.isArray(ex.setReps)&&ex.setReps.length<=3333&&ex.setReps.every(n=>Number.isInteger(n)&&n>=0&&n<=9999)&&(!Number.isInteger(ex.reps)||ex.setReps.reduce((sum,n)=>sum+n,0)===ex.reps)))))throw Error('Invalid training logbook.');ids.add(r.id);
       if(r.exercises.some(ex=>ex.loadKg!==undefined&&(!Number.isFinite(ex.loadKg)||ex.loadKg<0||ex.loadKg>200)))throw Error('Invalid logged exercise weight.');
       if(r.recoveryRoutine!==undefined&&!validRecoveryRoutine(r.recoveryRoutine))throw Error('Invalid recovery routine.');
+      if(r.finisher?.completedAt !== undefined && !Number.isFinite(r.finisher.completedAt))throw Error('Invalid Finisher completion time.');
       if(r.mobilityPlan!==undefined&&!MOBILITY_PLANS[r.mobilityPlan])throw Error('Invalid mobility plan.');
       if(r.note!==undefined&&(typeof r.note!=='string'||r.note.length>500))throw Error('Invalid session note.');
       if(r.carry&&(!plain(r.carry)||typeof r.carry.name!=='string'||!['pending','completed','skipped'].includes(r.carry.status)||!Number.isFinite(r.carry.durationSeconds)||r.carry.durationSeconds<0||r.carry.durationSeconds>300))throw Error('Invalid carry record.');
