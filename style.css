@@ -31,6 +31,7 @@
     }
     .wrap{ max-width:1060px; margin:0 auto; display:grid; gap:14px; }
     .row{ display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+    .row + .gate-alternatives{margin-top:10px}
     .gate-alternatives{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.gate-alternatives .btn{min-width:0;min-height:36px;padding:7px 4px;font-size:11px;line-height:1.15;text-align:center}
     .card{
       background: rgba(247,239,224,0.90);
@@ -715,3 +716,15 @@ body.modal-visible{overflow:hidden}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 .rep-set .remove-set{margin-left:auto;min-width:44px}.rep-set:has(.remove-set){padding-right:2px;column-gap:8px}.exercise-load{grid-column:1/-1;justify-self:start;margin:2px 0 4px;font-weight:500;min-height:44px;padding:7px 10px}.load-help{margin:12px 0}#exerciseLoadCustom[hidden]{display:none}
 .settings-duration[hidden]{display:none!important}.capacity-icon{vertical-align:-3px;margin-right:3px}.completion-philosophy{padding:12px 14px;margin:14px 0;border-left:2px solid var(--accent);background:var(--surface);font-family:Georgia,serif;line-height:1.5}.completion-philosophy strong{font-size:17px}.emom-exercise{font-family:Georgia,serif;font-size:22px;font-weight:700;line-height:1.18;margin:6px 0 2px}.emom-callout{padding:13px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);margin:10px 0 14px}.emom-callout strong{display:block;font-family:Georgia,serif;font-size:21px;margin-top:2px}.emom-callout .small{display:block;margin-top:4px}.set-counter{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}.set-counter .btn{min-width:44px;min-height:42px}.set-counter strong{min-width:22px;text-align:center}
+
+.settings-toggle #hypertrophyFocus {
+  appearance:none; width:44px; height:26px; flex:0 0 44px; margin:0; box-sizing:border-box;
+  border:1px solid var(--muted); border-radius:20px; background:var(--surface2); cursor:pointer;
+}
+#hypertrophyFocus::before {
+  content:""; display:block; width:18px; height:18px; margin:3px;
+  border-radius:50%; background:var(--muted);
+}
+.settings-toggle #hypertrophyFocus:checked {background:var(--ink); border-color:var(--ink);}
+#hypertrophyFocus:checked::before {background:var(--surface); transform:translateX(18px);}
+#hypertrophyFocus:focus-visible {outline:2px solid var(--ink); outline-offset:3px;}

@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "Path Of Strength",
-  "short_name": "Path Of Strength",
+  "name": "Path Of Strength 6.0",
+  "short_name": "Path Of Strength 6.0",
   "description": "Kettlebell, barbell and bodyweight practice. The practice is the path.",
   "start_url": "./index.html",
   "scope": "./",
