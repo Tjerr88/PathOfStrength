@@ -1,5 +1,5 @@
 // Change RELEASE when publishing a new set of offline files.
-const RELEASE = "6.0";
+const RELEASE = "6.0.2";
 const base = self.registration.scope;
 const prefix = "path-of-strength:" + encodeURIComponent(base) + ":";
 const cacheName = prefix + RELEASE;

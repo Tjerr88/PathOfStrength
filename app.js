@@ -92,9 +92,14 @@
     }
     return choice(pool.filter(name => name !== last));
   }
+  function formatFinisherReps(rounds){
+    if(!rounds?.some(Number.isInteger))return '';
+    if(rounds.every(n=>n===rounds[0]))return rounds.length+' × '+rounds[0]+' reps';
+    return rounds.map(n=>n??'—').join(' · ')+' reps';
+  }
   function previousFinisherReps(name){
     const rounds=readLogbook().filter(record=>record.kind==='training'&&record.finisher?.name===name&&record.finisher.status==='completed'&&Array.isArray(record.finisher.setReps)&&record.finisher.setReps.some(Number.isInteger)).sort((a,b)=>b.completedAt-a.completedAt)[0]?.finisher?.setReps;
-    return rounds?.some(Number.isInteger)?'Previous: '+rounds.map(n=>n??'—').join(' · ')+' reps':'';
+    return rounds?'Previous: '+formatFinisherReps(rounds):'';
   }
   function createFinisher(){
     const records = completedKettlebellRecords().filter(r => FINISHER_KINDS.includes(r.finisher?.kind));
@@ -2056,7 +2061,7 @@
     const circuitHelp='Rest as needed; rest is included in the circuit time.';
     const card=(name,details,counterKey=null)=>{const image=exerciseImageSrc(name),counter=counterKey==='getup'?getUpCounter(active):counterKey?setCounter(active,counterKey,name):'';return '<div class="exercise"><div class="ex-left"><div class="ex-title">'+escapeHTML(name)+(isBigSixExercise(name)?'<span class="pill big-six '+(name==='Two-Arm Swing'?'big-six-variant':'')+'">Big Six</span>':'')+'</div><div class="ex-meta">'+details+'</div>'+counter+'</div>'+(image?'<button class="exercise-thumb-btn" data-ex-name="'+escapeHTML(name)+'" data-ex-img="'+image+'"><img class="exercise-thumb" src="'+image+'" alt="'+escapeHTML(name)+'"></button>':'')+'</div>';};
     leftCard.innerHTML='<h2>'+(extras?'Circuit complete ✓':'Today')+'</h2>'+cycleInfo+(active.rotationDay?'<p class="small">4:1 rotation · Hypertrophy circuit</p>':'')+
-      (extras?'<p class="small">Your circuit is saved. Add an accessory if you want, then complete or skip today’s Finisher.</p>'+(session.optional?'<h3>Accessory</h3>'+card(session.optional,formatExtraPrescription(session.optionalBase||session.optional),'accessory'):'')+'<h3>'+escapeHTML(finisherKindLabel(session.finisher.kind))+' · '+session.finisher.minutes+' minutes</h3>'+card(session.finisher.name,session.finisher.kind==='carry'?'Choose a steady distance or quality walk.':('EMOM · 5–20 quality reps each minute'+(['One-Arm Swing','Snatch'].includes(session.finisher.name)?' · Alternate hands. Six consecutive rounds of 10+ at your current bell meet the volume check.':''))+(previousFinisherReps(session.finisher.name)?' · '+previousFinisherReps(session.finisher.name):''),session.finisher.kind==='carry'?null:'finisher'):
+      (extras?'<p class="small">Your circuit is saved. Add an accessory if you want, then complete or skip today’s Finisher.</p>'+(session.optional?'<h3>Accessory</h3>'+card(session.optional,formatExtraPrescription(session.optionalBase||session.optional),'accessory'):'')+'<h3>'+escapeHTML(finisherKindLabel(session.finisher.kind))+' · '+session.finisher.minutes+' minutes</h3>'+card(session.finisher.name,session.finisher.kind==='carry'?'Choose a steady distance or quality walk.':('EMOM · 5–20 quality reps each minute'+(isUnilateralExercise(session.finisher.name)?' · Alternate hands each minute.':'')+(['One-Arm Swing','Snatch'].includes(session.finisher.name)?' Six consecutive rounds of 10+ at your current bell meet the volume check.':''))+(previousFinisherReps(session.finisher.name)?' · '+previousFinisherReps(session.finisher.name):''),session.finisher.kind==='carry'?null:'finisher'):
       '<details class="warmup"><summary>Warm-up</summary><ul class="warmup-list"><li>Three way neck</li><li>Fingers &amp; Wrist</li><li>Elbow Circles</li><li>Halo</li><li>Egyptian</li><li>Hip circles</li><li>Toes, Feet, Ankle</li><li>Prying Cobra</li><li>Frog</li><li>Tug Of War Squat</li></ul></details><details class="warmup getup-opener"><summary>Optional Get-Up opener · 3–5 × 1 + 1</summary><p class="small">Open when time allows. Skip it freely when today calls for the circuit only.</p>'+card('Get-Up','3–5 sets per side · each set is 1 + 1','getup')+'</details><h3>'+circuitHeading+'</h3><p class="small">'+circuitHelp+'</p><p class="small" style="margin:8px 0">Optional: record each completed set below. For one-sided exercises, count reps per side after completing both sides.</p><div style="display:grid;gap:10px">'+session.circuit.map((item,index)=>card(item.exercise,item.patternLabel+' · '+circuitPrescription(item,active),'circuit:'+index)).join('')+'</div><p class="small">After the circuit, choose whether to add an accessory and today’s Finisher.</p><div class="session-actions"><button id="btnFinish" class="btn primary">Finish circuit</button></div>');
     leftCard.querySelectorAll('[data-ex-img]').forEach(btn=>btn.onclick=()=>openExercisePreview(btn.dataset.exName,btn.dataset.exImg));
     bindSetCounters(active.id);bindExerciseLoads(active.id);bindGetUpCounter(active.id);
@@ -2092,8 +2097,7 @@
   function renderFinisherTimer(active){
     stopRest();document.body.classList.add('has-timer');document.getElementById('rightCard').classList.add('active');
     const finisher=active.session.finisher,total=finisher.minutes*60,label=finisherKindLabel(finisher.kind);
-    if(finisher.kind!=='carry'&&(!Array.isArray(active.repEntries?.finisher)||active.repEntries.finisher.length!==finisher.minutes)){active.repEntries=active.repEntries||{};active.repEntries.finisher=Array.from({length:finisher.minutes},()=>null);saveActive(active);}
-    rightInner.innerHTML='<h2>'+escapeHTML(label)+' · '+finisher.minutes+' minutes</h2><div id="timeDisplay" class="time" role="timer" aria-live="off"></div><div class="row timer-actions"><button id="btnStartFinisher" class="btn primary">'+(finisher.kind==='carry'?'Start timer':'Start EMOM')+'</button><button id="btnSkipFinisher" class="btn">Skip Finisher</button></div><p class="small timer-philosophy">'+(finisher.kind==='carry'?'Move steadily; cover the greatest safe distance you can with good posture.':'A clear tone marks each new minute. Record the reps you completed in each round.')+'</p>';
+    rightInner.innerHTML='<h2>'+escapeHTML(label)+' · '+finisher.minutes+' minutes</h2><div id="timeDisplay" class="time" role="timer" aria-live="off"></div><div class="row timer-actions"><button id="btnStartFinisher" class="btn primary">'+(finisher.kind==='carry'?'Start timer':'Start EMOM')+'</button><button id="btnSkipFinisher" class="btn">Skip Finisher</button></div><p class="small timer-philosophy">'+(finisher.kind==='carry'?'Move steadily; cover the greatest safe distance you can with good posture.':'A clear tone marks each new minute. Enter reps per round once for the whole finisher.')+'</p>';
     const t=makeTimer(total,left=>{const a=loadActive();if(a&&a.id===active.id){a.timers=a.timers||{};a.timers.finisherLeft=left;saveActive(a);}});timers.finisher=t;t.left=Math.max(0,active.timers?.finisherLeft??total);
     let lastCueSecond=t.left;
     const start=document.getElementById('btnStartFinisher'),skip=document.getElementById('btnSkipFinisher');
@@ -2819,15 +2823,32 @@
   }
   function circuitPrescription(item,a){return isEmomCapacity(a)?'20s quality reps':formatPrescription(item,a.trainingStyle||'strength');}
   function repTotal(entries){const filled=entries.filter(Number.isInteger);return filled.length?filled.reduce((sum,n)=>sum+n,0):null;}
+  function editableRepEntries(a,key){
+    const saved=a.repEntries?.[key]||[];
+    if(key==='finisher'){
+      const uniform=saved.length===a.session.finisher.minutes&&saved.every(n=>n===saved[0]);
+      return [uniform?saved[0]:null];
+    }
+    if(a.phase==='BELL_TEST')return Array.from({length:3},(_,i)=>saved[i]??null);
+    return saved.length?[...saved]:[null];
+  }
   function repSetRows(a,key,name){
-    const range=repRange(a,key),finisher=key==='finisher',test=a.phase==='BELL_TEST',rounds=test?3:Number(a.session?.finisher?.minutes)||6,entries=(finisher||test)?Array.from({length:rounds},(_,i)=>a.repEntries?.[key]?.[i]??null):(a.repEntries?.[key]?.length?a.repEntries[key]:[null]);
+    const range=repRange(a,key),test=a.phase==='BELL_TEST',entries=editableRepEntries(a,key);
+    if(key==='finisher'){
+      const n=entries[0],saved=a.repEntries?.finisher;
+      const earlier=n==null&&saved?.some(Number.isInteger)?'<small>Saved rounds: '+formatFinisherReps(saved)+'. Entering a number replaces these rounds.</small>':'';
+      return '<div class="rep-set" data-set="0"><label for="finisherReps">Reps per round</label>'+
+        '<button class="btn" data-step="-1" aria-label="Fewer reps per round" '+(n===range.min?'disabled':'')+'>−</button>'+
+        '<input id="finisherReps" type="number" inputmode="numeric" min="'+range.min+'" max="'+range.max+'" step="1" placeholder="—" value="'+(n??'')+'">'+
+        '<button class="btn" data-step="1" aria-label="More reps per round" '+(n===range.max?'disabled':'')+'>+</button></div>'+earlier;
+    }
     return entries.map((n,i)=>{
       // A previously recorded set can be outside the newly selected style's range.
       if (Number.isInteger(n) && (n < range.min || n > range.max)) {
         return '<div class="rep-set" data-set="'+i+'"><span class="small">Set '+(i+1)+' · '+n+' reps recorded</span><button class="btn" data-clear-set>Clear set</button>'+
           (i === 0 ? '<button class="btn add-set" data-add-set>Add new set</button>' : '<button class="btn remove-set" data-remove-set>×</button>')+'</div>';
       }
-      return '<div class="rep-set" data-set="'+i+'"><span class="small set-number">'+((finisher||test)?'Round ': '')+(i+1)+(test&&i===2?' (optional)':'')+(finisher&&isUnilateralExercise(name)?(i%2===0?' · Left':' · Right'):'')+'</span><button class="btn" data-step="-1" aria-label="Fewer reps, set '+(i+1)+'" '+(n===range.min?'disabled':'')+'>−</button><input type="number" inputmode="numeric" min="'+range.min+'" max="'+range.max+'" step="1" placeholder="—" value="'+(n??'')+'" aria-label="'+escapeHTML(name)+' set '+(i+1)+' reps"><button class="btn" data-step="1" aria-label="More reps, set '+(i+1)+'" '+(n===range.max?'disabled':'')+'>+</button>'+((finisher||test)?'':(i===0?'<button class="btn add-set" data-add-set>Add new set</button>':'<button class="btn remove-set" data-remove-set aria-label="Remove set '+(i+1)+'">×</button>'))+'</div>';
+      return '<div class="rep-set" data-set="'+i+'"><span class="small set-number">'+(test?'Round ': '')+(i+1)+(test&&i===2?' (optional)':'')+'</span><button class="btn" data-step="-1" aria-label="Fewer reps, set '+(i+1)+'" '+(n===range.min?'disabled':'')+'>−</button><input type="number" inputmode="numeric" min="'+range.min+'" max="'+range.max+'" step="1" placeholder="—" value="'+(n??'')+'" aria-label="'+escapeHTML(name)+' set '+(i+1)+' reps"><button class="btn" data-step="1" aria-label="More reps, set '+(i+1)+'" '+(n===range.max?'disabled':'')+'>+</button>'+(test?'':(i===0?'<button class="btn add-set" data-add-set>Add new set</button>':'<button class="btn remove-set" data-remove-set aria-label="Remove set '+(i+1)+'">×</button>'))+'</div>';
     }).join('');
   }
   const EXERCISE_LOADS_KEY='pos_exercise_loads_v1';
@@ -2857,30 +2878,53 @@
     const key='getup',name='Get-Up';
     if(!a.exerciseLoads?.[key]){a.exerciseLoads={...a.exerciseLoads,[key]:exerciseLoad(a,key,name)};saveActive(a);}
     const sets=setCountValue(a,key)||0;
-    return '<button class="btn exercise-load" data-exercise-load="'+key+'" data-load-name="Get-Up" aria-label="Weight for Get-Up">'+loadLabel(a,key,name)+' ▾</button><div class="set-counter" data-getup-counter><span class="small">Sets per side</span><button class="btn" data-getup-step="-1" aria-label="One fewer Get-Up set" '+(sets===0?'disabled':'')+'>−</button><strong data-getup-value>'+sets+'</strong><button class="btn" data-getup-step="1" aria-label="One more Get-Up set">+</button><span class="small">Each set = 1 + 1</span></div>';
+    return '<button class="btn exercise-load" data-exercise-load="'+key+'" data-load-name="Get-Up" aria-label="Weight for Get-Up">'+loadLabel(a,key,name)+' ▾</button><div class="rep-counter" data-getup-counter><div class="rep-set"><label for="getupSets" class="small">Sets</label><button class="btn" data-getup-step="-1" aria-label="Fewer Get-Up sets" '+(sets===0?'disabled':'')+'>−</button><input id="getupSets" data-getup-value type="number" inputmode="numeric" min="3" max="5" step="1" placeholder="—" value="'+(sets||'')+'"><button class="btn" data-getup-step="1" aria-label="More Get-Up sets" '+(sets>=5?'disabled':'')+'>+</button></div><span class="small">3–5 sets · Each set = 1 left + 1 right</span></div>';
   }
-  function bindGetUpCounter(id){leftCard.querySelectorAll('[data-getup-counter]').forEach(row=>row.onclick=e=>{
-    const button=e.target.closest('[data-getup-step]');if(!button)return;
-    const a=loadActive();if(!a||a.id!==id)return;
-    const next=Math.max(0,Math.min(99,(setCountValue(a,'getup')||0)+Number(button.dataset.getupStep)));
-    a.setCounts.getup=next;a.repCounts.getup=next;a.repEntries.getup=Array.from({length:next},()=>1);saveActive(a);if(a.completionRecorded)writePracticeLog(a);
-    row.querySelector('[data-getup-value]').textContent=next;row.querySelector('[data-getup-step="-1"]').disabled=next===0;
-  });}
+  function bindGetUpCounter(id){
+    const row=leftCard.querySelector('[data-getup-counter]');
+    if(!row)return;
+    const input=row.querySelector('[data-getup-value]');
+    const minus=row.querySelector('[data-getup-step="-1"]'),plus=row.querySelector('[data-getup-step="1"]');
+    function update(step){
+      const active=loadActive();
+      if(!active||active.id!==id)return;
+      const previous=setCountValue(active,'getup')||0;
+      let sets=input.valueAsNumber;
+      if(step>0)sets=Math.min(5,Math.max(3,previous+1));
+      else if(step<0)sets=previous<=3?0:Math.min(5,previous-1);
+      else if(input.value===''&&!input.validity.badInput)sets=0;
+      if(sets!==0&&(!Number.isInteger(sets)||sets<3||sets>5)){
+        input.value=previous||'';
+        return;
+      }
+      active.setCounts.getup=sets;active.repCounts.getup=sets;
+      active.repEntries.getup=Array(sets).fill(1);
+      saveActive(active);
+      if(active.completionRecorded)writePracticeLog(active);
+      input.value=sets||'';
+      minus.disabled=sets===0;plus.disabled=sets>=5;
+    }
+    input.onchange=()=>update(0);
+    minus.onclick=()=>update(-1);
+    plus.onclick=()=>update(1);
+  }
   function bindSetCounters(id){
     leftCard.querySelectorAll('[data-rep-counter]').forEach(row=>{
       const key=row.dataset.repCounter;
       const current=()=>{const a=loadActive();return a?.id===id?sessionIdentity(a):null;};
-      const save=(a,entries)=>{const total=repTotal(entries);if(total>9999||entries.length>3333)return false;a.repEntries[key]=entries;a.repCounts[key]=total;a.setCounts[key]=entries.filter(Number.isInteger).length;try{saveActive(a);if(a.completionRecorded)writePracticeLog(a);}catch(e){showDataMessage('Could not save','Your device storage may be full. Export a backup before clearing any app data.');return false;}row.querySelector('[data-reps]').textContent=total==null?'— reps':repsLabel(total);return true;};
+      const save=(a,inputEntries)=>{
+        const entries=key==='finisher'?Array(a.session.finisher.minutes).fill(inputEntries[0]):inputEntries;
+        const total=repTotal(entries);if(total>9999||entries.length>3333)return false;a.repEntries[key]=entries;a.repCounts[key]=total;a.setCounts[key]=entries.filter(Number.isInteger).length;try{saveActive(a);if(a.completionRecorded)writePracticeLog(a);}catch(e){showDataMessage('Could not save','Your device storage may be full. Export a backup before clearing any app data.');return false;}row.querySelector('[data-reps]').textContent=total==null?'— reps':repsLabel(total);return true;};
       const redraw=a=>{row.querySelector('[data-set-rows]').innerHTML=repSetRows(a,key,row.dataset.repName);};
       row.addEventListener('change',e=>{
         if(!e.target.matches('input'))return;const a=current();if(!a)return;
-        const entries=[...(a.repEntries[key]?.length?a.repEntries[key]:[null])],i=Number(e.target.closest('[data-set]').dataset.set),range=repRange(a,key),n=e.target.value===''?null:Number(e.target.value);
+        const entries=editableRepEntries(a,key),i=Number(e.target.closest('[data-set]').dataset.set),range=repRange(a,key),n=e.target.value===''?null:Number(e.target.value);
         if(n!==null&&(!Number.isInteger(n)||n<range.min||n>range.max)){e.target.value=entries[i]??'';return;}
-        entries[i]=n;if(save(a,entries)){const line=e.target.closest('[data-set]');line.querySelector('[data-step="-1"]').disabled=n===range.min;line.querySelector('[data-step="1"]').disabled=n===range.max;if(a.phase==='BELL_TEST')updateBellTestProgress(a);}
+        entries[i]=n;if(save(a,entries)){if(key==='finisher')row.querySelector('[data-set-rows] small')?.remove();const line=e.target.closest('[data-set]');line.querySelector('[data-step="-1"]').disabled=n===range.min;line.querySelector('[data-step="1"]').disabled=n===range.max;if(a.phase==='BELL_TEST')updateBellTestProgress(a);}
       });
       row.addEventListener('click',e=>{
         const btn=e.target.closest('button');if(!btn)return;const a=current();if(!a)return;
-        const entries=[...(a.repEntries[key]?.length?a.repEntries[key]:[null])],i=Number(btn.closest('[data-set]').dataset.set),range=repRange(a,key);
+        const entries=editableRepEntries(a,key),i=Number(btn.closest('[data-set]').dataset.set),range=repRange(a,key);
         if(btn.hasAttribute('data-add-set')){const blank=entries.indexOf(null);if(blank>=0){row.querySelector('[data-set="'+blank+'"] input')?.focus();return;}entries.push(null);}
         else if(btn.hasAttribute('data-clear-set'))entries[i]=null;
         else if(btn.hasAttribute('data-remove-set'))entries.splice(i,1);
@@ -2941,7 +2985,7 @@
       const title=r.kind==='zone2'?'Zone 2':r.kind==='training'?'Training':r.kind==='walking'?'Walking':r.kind==='bell-test'?'Bell Test':'Active Recovery';
       const styleLabel=['capacity','hypertrophy'].includes(r.focus)?'Path of Hypertrophy':'Path of Strength',formatLabel=Number.isFinite(r.durationSeconds)&&Number.isFinite(r.circuitSeconds)?fmt(r.durationSeconds)+(r.durationSeconds<r.circuitSeconds?' of '+fmt(r.circuitSeconds):''):r.practiceFormat==='emom'?'PoS EMOM · '+r.circuitSeconds/60+' min':r.practiceFormat==='sets'?'Set-guided · no timer':r.circuitSeconds/60+' min';
       const detail=r.kind==='zone2'?escapeHTML(r.activity)+' · '+r.durationSeconds/60+' min'+(r.supplemental?' · Additional session':''):r.kind==='training'&&r.modality&&r.modality!=='kettlebell'?MODALITY_LABEL[r.modality]+' '+escapeHTML(variantLabel(r.modality,r.variant||''))+' · '+(r.modality==='barbell'?'3 × 3–5 reps':styleLabel+' · 20 min'):r.kind==='training'?styleLabel+' · '+formatLabel+' · Bell: '+r.bellKg+' kg':r.kind==='bell-test'?pathName(r.trainingStyle)+' · '+r.bellKg+' kg · '+r.score+'%'+(r.mastered?' · Passed':''):r.kind==='recovery'?(r.mobilityPlan?MOBILITY_PLANS[r.mobilityPlan]?.title:escapeHTML(recoveryRoutineLabel(r.recoveryRoutine))):'';
-      const finisher=r.finisher?'<div class="log-exercise"><strong>'+escapeHTML(finisherKindLabel(r.finisher.kind))+' · '+escapeHTML(r.finisher.name)+'</strong><div class="small">'+(r.finisher.status==='completed'?'Completed · ':r.finisher.status==='skipped'?'Skipped':'Not finished · ')+fmt(r.finisher.durationSeconds||0)+(Number.isFinite(r.finisher.loadKg)?' · '+r.finisher.loadKg+' kg':'')+(r.finisher.setReps?.some(Number.isInteger)?' · '+escapeHTML(r.finisher.setReps.map(n=>n??'—').join(' · '))+' reps':'')+'</div></div>':'';
+      const finisher=r.finisher?'<div class="log-exercise"><strong>'+escapeHTML(finisherKindLabel(r.finisher.kind))+' · '+escapeHTML(r.finisher.name)+'</strong><div class="small">'+(r.finisher.status==='completed'?'Completed · ':r.finisher.status==='skipped'?'Skipped':'Not finished · ')+fmt(r.finisher.durationSeconds||0)+(Number.isFinite(r.finisher.loadKg)?' · '+r.finisher.loadKg+' kg':'')+(r.finisher.setReps?.some(Number.isInteger)?' · '+escapeHTML(formatFinisherReps(r.finisher.setReps)):'')+'</div></div>':'';
       return '<details class="log-entry"><summary><strong>'+title+'</strong><br><span class="small">'+escapeHTML(new Date(r.completedAt).toLocaleString('en-GB'))+'</span></summary><p class="small">'+detail+'</p>'+(validRecoveryRatings(r.recoveryRatings)?'<p class="small">Check-in · '+recoveryRatingsText(r.recoveryRatings)+'</p>':'')+feelingControls(r)+r.exercises.map(ex=>'<div class="log-exercise"><strong>'+escapeHTML(ex.name)+'</strong><div class="small">'+(ex.optional?'Optional · ':'')+escapeHTML(ex.prescription||'')+(ex.equipment?' · '+escapeHTML(ex.equipment.weight??'—')+' kg · Bench: '+escapeHTML(ex.equipment.bench||'—')+' · Rack: '+escapeHTML(ex.equipment.rack||'—'):'')+(Object.hasOwn(ex,'loadKg')?' · '+(ex.loadKg===0?'BW':(ex.bells===2?'2 × ':'')+ex.loadKg+' kg'):(ex.bells===2?' · 2 × '+r.bellKg+' kg':''))+'</div><div>'+(ex.reps!=null?repsLabel(ex.reps):Number.isInteger(ex.sets)?setsLabel(ex.sets)+' (legacy; reps not recorded)':'Reps not recorded')+'</div>'+(exerciseProgress(r,ex)?'<p class="small exercise-progress">'+escapeHTML(exerciseProgress(r,ex))+'</p>':'')+'</div>').join('')+(r.carry?'<div class="log-exercise"><strong>'+escapeHTML(r.carry.name)+'</strong><div class="small">Loaded carry · '+(r.carry.status==='completed'?'Completed · '+fmt(r.carry.durationSeconds):r.carry.status==='skipped'?'Skipped':'Not finished')+'</div></div>':'')+finisher+'</details>';
     }).join('');
     openModal({title:'Training logbook',text:records.length+' recorded sessions. Rep counts are optional. For unilateral exercises, record reps per side after completing both sides. Legacy set counts are not converted. Comparisons describe logged work, not measured strength gains.',bodyHTML:body||'<p>No sessions recorded yet. New practices will appear here; previous Bell Tests remain available.</p>',actionsHTML:(page>0?'<button id="logPrevious" class="btn">Newer</button>':'')+(start+15<records.length?'<button id="logNext" class="btn">Older</button>':'')+'<button id="logClose" class="btn">Back</button>'});
@@ -2949,7 +2993,7 @@
     const previous=document.getElementById('logPrevious'),next=document.getElementById('logNext');if(previous)previous.onclick=()=>openLogbook(page-1);if(next)next.onclick=()=>openLogbook(page+1);document.getElementById('logClose').onclick=openPracticeModeSelector;
   }
   function showDataMessage(title,text){openModal({title,text:escapeHTML(text),actionsHTML:'<button id="dataDone" class="btn">Back</button>'});document.getElementById('dataDone').onclick=openBackupSettings;}
-  function createBackup(){syncWidget();return JSON.stringify({app:'way-of-the-bell',schema:1,createdAt:new Date().toISOString(),version:'Path Of Strength 6.0',data:programStorage.capture()},null,2);}
+  function createBackup(){syncWidget();return JSON.stringify({app:'way-of-the-bell',schema:1,createdAt:new Date().toISOString(),version:'Path Of Strength 6.0.2',data:programStorage.capture()},null,2);}
   const MAX_BACKUP_BYTES=4*1024*1024;
   function validateBackup(text){
     if(typeof text!=='string'||new Blob([text]).size>MAX_BACKUP_BYTES)throw Error('The backup is too large (maximum 4 MB).');
