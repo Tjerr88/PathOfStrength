@@ -642,7 +642,11 @@
     .masthead::before,.masthead::after{display:none;}
     .masthead .brand,body.practicing .masthead .brand{display:block;background:none;padding:0;}
     .masthead .brand-logo,body.practicing .masthead .brand-logo{width:100%;height:auto;border:0;border-radius:0;box-shadow:none;display:block;}
-    .brand-copy{display:none;}
+    .masthead .brand{position:relative;container-type:inline-size;}
+    .masthead .brand-copy{position:absolute;left:40.6%;right:18.5%;top:32%;bottom:34%;display:flex;flex-direction:column;justify-content:center;align-items:center;background:#fcfbf6;box-shadow:0 0 6px 2px #fcfbf6;}
+    .masthead .brand-copy h1,body.practicing .masthead .brand-copy h1{font:500 clamp(13px,5.35cqw,34px)/1.18 Georgia,serif;color:var(--ink);letter-spacing:-.025em;white-space:nowrap;margin:0;text-shadow:none;}
+    .masthead .brand-copy .small,body.practicing .masthead .brand-copy .small{font:italic clamp(10px,3.45cqw,19px)/1.4 Georgia,serif;color:#53654d;letter-spacing:0;white-space:nowrap;margin:1cqw 0 0;text-shadow:none;}
+    .edition-note{text-align:center;font-size:12px;letter-spacing:.04em;color:var(--muted);margin:0 0 6px;}
     .masthead .hero-actions{margin-top:4px;}
     .equipment-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0;}
     .equipment-fields label{font-size:12px;color:var(--muted);min-width:0;}
@@ -695,6 +699,8 @@ button,input,select,summary,a{-webkit-tap-highlight-color:transparent}
 :focus-visible{outline:3px solid #947135;outline-offset:3px}
 p,.small{line-height:1.5}
 #btnStartSession{background:#405746;border-color:#405746}
+#skipCycleZone2{width:100%;margin-top:8px;min-height:44px}
+#skipCycleZone2[hidden]{display:none}
 .hero-actions #btnReset{background:#f0f1e9;color:#52604f;border-color:#c9cebe;min-height:44px}
 .masthead .main-action{letter-spacing:0;text-transform:none}
 .exercise:not(.gate-check){background:#f1f2e9;border-color:#ced3c3;border-radius:12px}
@@ -717,14 +723,14 @@ body.modal-visible{overflow:hidden}
 .rep-set .remove-set{margin-left:auto;min-width:44px}.rep-set:has(.remove-set){padding-right:2px;column-gap:8px}.exercise-load{grid-column:1/-1;justify-self:start;margin:2px 0 4px;font-weight:500;min-height:44px;padding:7px 10px}.load-help{margin:12px 0}#exerciseLoadCustom[hidden]{display:none}
 .settings-duration[hidden]{display:none!important}.capacity-icon{vertical-align:-3px;margin-right:3px}.completion-philosophy{padding:12px 14px;margin:14px 0;border-left:2px solid var(--accent);background:var(--surface);font-family:Georgia,serif;line-height:1.5}.completion-philosophy strong{font-size:17px}.emom-exercise{font-family:Georgia,serif;font-size:22px;font-weight:700;line-height:1.18;margin:6px 0 2px}.emom-callout{padding:13px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);margin:10px 0 14px}.emom-callout strong{display:block;font-family:Georgia,serif;font-size:21px;margin-top:2px}.emom-callout .small{display:block;margin-top:4px}.set-counter{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}.set-counter .btn{min-width:44px;min-height:42px}.set-counter strong{min-width:22px;text-align:center}
 
-.settings-toggle #hypertrophyFocus {
+.settings-toggle :is(#hypertrophyFocus,#zone2AfterCycle) {
   appearance:none; width:44px; height:26px; flex:0 0 44px; margin:0; box-sizing:border-box;
   border:1px solid var(--muted); border-radius:20px; background:var(--surface2); cursor:pointer;
 }
-#hypertrophyFocus::before {
+:is(#hypertrophyFocus,#zone2AfterCycle)::before {
   content:""; display:block; width:18px; height:18px; margin:3px;
   border-radius:50%; background:var(--muted);
 }
-.settings-toggle #hypertrophyFocus:checked {background:var(--ink); border-color:var(--ink);}
-#hypertrophyFocus:checked::before {background:var(--surface); transform:translateX(18px);}
-#hypertrophyFocus:focus-visible {outline:2px solid var(--ink); outline-offset:3px;}
+.settings-toggle :is(#hypertrophyFocus,#zone2AfterCycle):checked {background:var(--ink); border-color:var(--ink);}
+:is(#hypertrophyFocus,#zone2AfterCycle):checked::before {background:var(--surface); transform:translateX(18px);}
+:is(#hypertrophyFocus,#zone2AfterCycle):focus-visible {outline:2px solid var(--ink); outline-offset:3px;}

@@ -10,8 +10,7 @@ const programStorage = (() => {
     "pos_monthly_v1": "object",
     "pos_challenge_v1": "object",
     "pos_kb_pattern_cycle_v1": "object",
-    "pos_capacity_rhythm_v1": "object",
-    "pos_capacity_bell_v1": "object",
+    "pos_zone2_cycle_v1": "text",
     "pos_practice_format_v1": "object",
     "pos_preferences_v1": "object",
     "pos_rotation_v1": "object",
@@ -30,8 +29,6 @@ const programStorage = (() => {
     "wotb_start_calibration_v1": "text",
     "wotb_onboarding_v1": "text",
     "wotb_zen_seconds_v1": "text",
-    "cw_lesson_day_v3": "text",
-    "cw_lesson_today_v3": "text",
     "wotb_exercise_settings_v1": "object",
     "wotb_benchmark_cycle_v2": "object",
     "wotb_benchmark_history_v2": "array",
@@ -41,7 +38,6 @@ const programStorage = (() => {
     "wotb_benchmark_rest_until_v2": "text",
     "wotb_calibration_history_v2": "array",
     "wotb_circuit_minutes_v1": "text",
-    "cw_lessons_bag_v4": "text",
     "wotb_workdays_v1": "array",
     "wotb_workday_override_v1": "object",
     "wotb_logbook_v1": "array",
@@ -64,6 +60,11 @@ const programStorage = (() => {
   }
   function clear() {
     for (const key of keys) localStorage.removeItem(key);
+    localStorage.removeItem("pos_capacity_rhythm_v1");
+    localStorage.removeItem("pos_capacity_bell_v1");
+    localStorage.removeItem("cw_lesson_day_v3");
+    localStorage.removeItem("cw_lesson_today_v3");
+    localStorage.removeItem("cw_lessons_bag_v4");
   }
   function replace(data) {
     clear();

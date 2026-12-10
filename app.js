@@ -7,8 +7,7 @@
   const LS_FULL_STREAK_KEY = "dtt_full_streak_v1";
   const LS_PRACTICE_MODE_KEY = "cw_practice_mode_v1";
   const LS_TRAINING_STYLE_KEY = "cw_training_style_v1";
-  const CAPACITY_RHYTHM_KEY = "pos_capacity_rhythm_v1";
-  const CAPACITY_BELL_KEY = "pos_capacity_bell_v1";
+  const ZONE2_CYCLE_KEY = "pos_zone2_cycle_v1";
   const PRACTICE_FORMAT_KEY = "pos_practice_format_v1";
   const LS_KB_ONLY_KEY = "cw_kb_only_v1";
   const LS_HYPERTROPHY_QUEUE_KEY = "cw_hypertrophy_queue_v1";
@@ -16,8 +15,6 @@
   const LS_START_CALIBRATION_KEY = "wotb_start_calibration_v1";
   const LS_ONBOARDING_KEY = "wotb_onboarding_v1";
   const LS_ZEN_SECONDS_KEY = "wotb_zen_seconds_v1";
-  const LS_LESSON_DAY_KEY = "cw_lesson_day_v3";
-  const LS_LESSON_TODAY_KEY = "cw_lesson_today_v3";
   const LS_EXERCISE_SETTINGS_KEY = "wotb_exercise_settings_v1";
   const LS_BENCHMARK_CYCLE_KEY = "wotb_benchmark_cycle_v2";
   const LS_BENCHMARK_HISTORY_KEY = "wotb_benchmark_history_v2";
@@ -97,9 +94,34 @@
     if(rounds.every(n=>n===rounds[0]))return rounds.length+' × '+rounds[0]+' reps';
     return rounds.map(n=>n??'—').join(' · ')+' reps';
   }
+  function styleInterval(style){
+    return ['capacity','hypertrophy'].includes(style)?30:60;
+  }
+  function defaultFinisherInterval(kind,style){
+    return kind==='carry'?30:styleInterval(style);
+  }
+  // Sessions saved before v7 used minute intervals, including Hypertrophy.
+  function intervalOf(finisher){return finisher.intervalSeconds??60;}
+  function minFinisherReps(finisher){return finisher?.intervalSeconds===30?3:5;}
+  function finisherRounds(finisher){return finisher.minutes*60/intervalOf(finisher);}
+  function isVolumeFinisher(finisher){
+    return finisher.kind==='ballistic-pull'&&['One-Arm Swing','Snatch'].includes(finisher.name);
+  }
+  function finisherPrescription(finisher){
+    const interval=intervalOf(finisher);
+    if(finisher.kind==='carry'){
+      if(interval!==30)return 'Carry with steady steps. Check your posture at each cue.';
+      const hands=finisher.name==='Farmer Carry'?'Both bells together.':'Switch hands each work round.';
+      return finisher.minutes+' rounds · 30s carry / 30s rest · '+hands;
+    }
+    const hands=isUnilateralExercise(finisher.name)?' · Alternate hands each round.':'';
+    return finisherRounds(finisher)+' rounds · '+minFinisherReps(finisher)+'–10 reps every '+interval+' seconds'+hands;
+  }
   function previousFinisherReps(name){
-    const rounds=readLogbook().filter(record=>record.kind==='training'&&record.finisher?.name===name&&record.finisher.status==='completed'&&Array.isArray(record.finisher.setReps)&&record.finisher.setReps.some(Number.isInteger)).sort((a,b)=>b.completedAt-a.completedAt)[0]?.finisher?.setReps;
-    return rounds?'Previous: '+formatFinisherReps(rounds):'';
+    const previous=readLogbook().filter(record=>record.kind==='training'&&record.finisher?.name===name&&record.finisher.status==='completed'&&Array.isArray(record.finisher.setReps)&&record.finisher.setReps.some(Number.isInteger)).sort((a,b)=>b.completedAt-a.completedAt)[0]?.finisher;
+    if(!previous)return '';
+    const load=Number.isFinite(previous.loadKg)?' at '+previous.loadKg+' kg':'';
+    return 'Previous: '+formatFinisherReps(previous.setReps)+load+' · '+intervalOf(previous)+' s per round';
   }
   function createFinisher(){
     const records = completedKettlebellRecords().filter(r => FINISHER_KINDS.includes(r.finisher?.kind));
@@ -119,7 +141,7 @@
       name = offered?.finisher.name ?? chooseFinisherName(kind, completed);
       saveJSON(FINISHER_ROTATION_KEY, {next, pendingName:name, lastSessionId:last?.id});
     }
-    return {kind, name, rotationIndex:next, minutes:getFinisherMinutes()};
+    return {kind, name, rotationIndex:next, minutes:getFinisherMinutes(), intervalSeconds:defaultFinisherInterval(kind,getTrainingStyle())};
   }
   const UNILATERAL_EXERCISES = new Set([
     "Reverse Lunge","Side Lunge / Cossack","Bulgarian Split Squat","Step-up","Skater Squat","Box Pistol",
@@ -150,8 +172,7 @@
   const kbOnlyPill = document.getElementById("kbOnlyPill");
 
   // --- Date key
-  function todayKey(){
-    const d = new Date();
+  function todayKey(d = new Date()){
     const y = d.getFullYear();
     const m = String(d.getMonth()+1).padStart(2,"0");
     const da = String(d.getDate()).padStart(2,"0");
@@ -171,30 +192,6 @@
 
   function getExtraPool(type){
     return (EXTRA_POOLS[type] || EXTRA_POOLS.core).slice();
-  }
-
-  function getTodayLesson(){
-    if(window.BellWidget){
-      try {
-        const lesson = BellWidget.getLesson(
-          localStorage.getItem(LS_LESSON_DAY_KEY) || "",
-          localStorage.getItem(LS_LESSON_TODAY_KEY) || "",
-          localStorage.getItem(LS_LESSON_KEY) || "[]");
-        localStorage.setItem(LS_LESSON_DAY_KEY, todayKey());
-        localStorage.setItem(LS_LESSON_TODAY_KEY, lesson);
-        return lesson;
-      } catch(e) { /* Browser lesson selection remains a fallback. */ }
-    }
-    const today = todayKey();
-    const cachedDay = localStorage.getItem(LS_LESSON_DAY_KEY);
-    const cachedLesson = localStorage.getItem(LS_LESSON_TODAY_KEY);
-    if(cachedDay === today && LESSONS.includes(cachedLesson)){
-      return cachedLesson;
-    }
-    const lesson = drawLesson();
-    localStorage.setItem(LS_LESSON_DAY_KEY, today);
-    localStorage.setItem(LS_LESSON_TODAY_KEY, lesson);
-    return lesson;
   }
 
   function getPracticeMode(){ return "progression"; }
@@ -224,24 +221,8 @@
   function isEmomActive(active){return active?.emom?.enabled===true;}
   function isEmomCapacity(active){return false;}
   function isUnilateralExercise(name){return UNILATERAL_EXERCISES.has(name);}
-  function capacityBellEnabled(){return loadJSON(CAPACITY_BELL_KEY)?.enabled===true;}
-  function setCapacityBellEnabled(enabled){saveJSON(CAPACITY_BELL_KEY,{enabled:!!enabled});}
-  function capacityBellKg(){return Math.max(4,getCurrentBellKg()-4);}
-  function strengthRotation(){
-    return loadJSON(CAPACITY_RHYTHM_KEY)||{enabled:false,completed:0,lastSessionId:null};
-  }
-  function sessionFocus(modality='kettlebell'){
-    const path=getTrainingStyle(),rotation=strengthRotation();
-    const rotationDay=modality==='kettlebell'&&path==='strength'&&rotation.enabled&&rotation.completed>=4;
-    return {trainingStyle:rotationDay?'capacity':path,rotationDay:!!rotationDay,
-      bellKg:rotationDay&&capacityBellEnabled()?capacityBellKg():getCurrentBellKg()};
-  }
-  function advanceStrengthRotation(active){
-    const rotation=strengthRotation();
-    if(!rotation.enabled||getTrainingStyle()!=='strength'||(active.modality||'kettlebell')!=='kettlebell'||
-       !['FULL','MINI'].includes(active.mode)||active.phase!=='TRAINING'||rotation.lastSessionId===active.id)return;
-    if(!active.rotationDay&&active.trainingStyle!=='strength')return;
-    saveJSON(CAPACITY_RHYTHM_KEY,{enabled:true,completed:active.rotationDay?0:Math.min(4,rotation.completed+1),lastSessionId:active.id});
+  function sessionFocus(){
+    return {trainingStyle:getTrainingStyle(),bellKg:getCurrentBellKg()};
   }
   function getBellLevel(){
     const n = Number(localStorage.getItem(LS_BELL_LEVEL_KEY));
@@ -600,7 +581,7 @@
       }
 
       openModal({
-        title: "Install Path Of Strength 6.0",
+        title: "Install Path Of Strength",
         text: "Op iPhone/iPad: tik op Deel en kies daarna Zet op beginscherm.",
         actionsHTML: `<button id="btnInstallClose" class="btn primary">OK</button>`
       });
@@ -630,21 +611,26 @@
   function pathName(style){return style==='capacity'?'Hypertrophy':'Strength';}
   function volumeTargets(style){
     const reps=style==='capacity'?10:5;
+    const intervals=style==='capacity'?'12 consecutive 30-second rounds of 6+ reps or 6 consecutive minutes of 10+ reps':'6 consecutive minutes of 10+ reps';
     return [
       {name:'Get-Up',sets:5,reps:1,detail:'5 sets of 1 left + 1 right'},
       {name:'Military Press',sets:3,reps,detail:`3 sets of at least ${reps} per side`},
       {name:'Double Front Squat',sets:3,reps,detail:`3 sets of at least ${reps} with two bells`},
       {name:'Double Clean',sets:3,reps,detail:`3 sets of at least ${reps} with two bells`},
-      ...['One-Arm Swing','Snatch'].map(name=>({name,emom:true,detail:'6 consecutive EMOM minutes · 10+ reps each minute · alternate hands'}))
+      ...['One-Arm Swing','Snatch'].map(name=>({name,finisher:true,detail:intervals+' · alternate hands each round'}))
     ];
   }
-  function finisherMeetsVolume(finisher,name,bell){
+  function finisherMeetsVolume(finisher,name,bell,style){
     if(finisher?.kind!=='ballistic-pull'||finisher.name!==name||finisher.status!=='completed'||
-       finisher.loadKg!==bell||finisher.durationSeconds<360||!Array.isArray(finisher.setReps))return false;
+       finisher.loadKg!==bell||!Number.isFinite(finisher.durationSeconds)||finisher.durationSeconds<360||!Array.isArray(finisher.setReps))return false;
+    const interval=intervalOf(finisher);
+    if(interval!==60 && !(interval===30 && style==='capacity'))return false;
+    const minReps=interval===30?6:10;
+    const requiredRounds=360/interval;
     let streak=0;
-    for(const reps of finisher.setReps.slice(0,Math.floor(finisher.durationSeconds/60))){
-      streak=Number.isInteger(reps)&&reps>=10?streak+1:0;
-      if(streak===6)return true;
+    for(const reps of finisher.setReps.slice(0,Math.floor(finisher.durationSeconds/interval))){
+      streak=Number.isInteger(reps)&&reps>=minReps?streak+1:0;
+      if(streak===requiredRounds)return true;
     }
     return false;
   }
@@ -701,9 +687,10 @@
     const cycle=ensureBenchmarkCycle(),bell=getCurrentBellKg(),now=Date.now();
     const records=readLogbook().filter(record=>record.kind==='training'&&(record.modality||'kettlebell')==='kettlebell'&&
       record.completedAt>=cycle.startedAt&&record.completedAt<=now);
-    const checks=volumeTargets(getTrainingStyle()).map(check=>{
-      const complete=records.some(record=>check.emom
-        ? finisherMeetsVolume(record.finisher,check.name,bell)
+    const style=getTrainingStyle();
+    const checks=volumeTargets(style).map(check=>{
+      const complete=records.some(record=>check.finisher
+        ? finisherMeetsVolume(record.finisher,check.name,bell,style)
         : (record.exercises||[]).some(ex=>ex.name===check.name&&progressWeight(record,ex)===bell&&
             Array.isArray(ex.setReps)&&ex.setReps.filter(n=>n>=check.reps).length>=check.sets));
       return {...check,complete};
@@ -748,26 +735,32 @@
     });
     document.getElementById("btnHistoryBack").addEventListener("click", openPracticeModeSelector);
   }
+  function bellTestAvailability(){
+    const sessions=benchmarkCycleSessions(),volume=bellTestVolumeStatus(),candidateBell=getCandidateBellKg();
+    const today=todayKey(),active=loadActive();
+    const completedToday=readLogbook().some(record=>['training','bell-test'].includes(record.kind)&&
+      (record.day||todayKey(new Date(record.completedAt)))===today);
+    const busy=completedToday || (active?.day===today && active.completionRecorded) || !!postBenchmarkRestUntil();
+    const met=sessions>=28 && volume.complete;
+    const eligible=candidateBell!==null && met && !busy;
+    const status=candidateBell===null?'Highest testable step':met
+      ? (busy?'All goals met · test from tomorrow':'All goals met · test available today')
+      : sessions+' of 28 strength-training days · '+volume.completeCount+' of 6 volume checks';
+    return {sessions,volume,candidateBell,eligible,status};
+  }
   function openBellTestOverview(){
     if(getPracticeMode() !== "progression") return openPracticeModeSelector();
-    const sessions = benchmarkCycleSessions();
-    const volume = bellTestVolumeStatus();
+    const {sessions,volume,candidateBell,eligible,status}=bellTestAvailability();
     const remaining = Math.max(0, 28 - sessions);
-    const completedToday=readLogbook().some(record=>record.day===todayKey()&&['training','bell-test'].includes(record.kind));
-    const todayBusy = completedToday || !!postBenchmarkRestUntil();
-    const eligible = sessions >= 28 && volume.complete && !todayBusy && getCandidateBellKg()!==null;
     const latest = loadBenchmarkHistory().slice(-1)[0];
     const currentBell = getCurrentBellKg();
-    const candidateBell = getCandidateBellKg();
     openModal({
       title:"Bell Test",
       text: candidateBell===null ? "Your current bell is the highest testable step. Continue practices at this weight." : sessions < 28
         ? `The Bell Test becomes available after 28 completed strength-training days. ${remaining} more to go; maximum one per date.`
         : !volume.complete
           ? `Your training-day requirement is complete. Build the remaining full-range volume checks at ${currentBell} kg before testing the next bell.`
-        : todayBusy
-          ? "A completed practice is already recorded today. Return on your next available day."
-          : `Test whether you own the next bell: ${candidateBell} kg.`,
+        : status,
       bodyHTML:`
         <div class="benchmarkHistoryItem" style="margin-top:12px;">
           <strong>${candidateBell===null?currentBell+' kg current bell':currentBell+' kg → '+candidateBell+' kg candidate'}</strong>
@@ -777,7 +770,7 @@
         </div>
         <h3 style="margin-top:16px;">Current-bell volume · ${pathName(getTrainingStyle())}</h3>
         ${volumeCheckRows(volume)}
-        ${volume.complete ? '' : '<p class="small" style="margin-top:10px;">Meet each target once in a single practice at the current weight. The two EMOM checks use completed finishers with a recorded bell weight.</p>'}
+        ${volume.complete ? '' : '<p class="small" style="margin-top:10px;">Meet each target once in a single practice at the current weight. The Swing and Snatch checks use completed finishers with a recorded bell weight.</p>'}
         ${candidateBell===null?'':`<p class="small" style="margin-top:10px;">The test replaces an uncompleted practice today. Perform two or three rounds with the candidate bell. Pass by completing all six skills in any two rounds, using full talk-test recovery and no time limit. Double Clean and Double Front Squat require 2 × ${candidateBell} kg.</p>`}
       `,
       actionsHTML:`
@@ -838,7 +831,7 @@
   }
   function startBellTestSession(){
     const existing=loadActive(),day=loadDayState();
-    if(existing?.completionRecorded||getCandidateBellKg()===null)return openPracticeModeSelector();
+    if(!bellTestAvailability().eligible)return openBellTestOverview();
     Object.values(timers).forEach(timer=>{try{timer?.pause?.();}catch{}});releaseWakeLock();clearActive();
     localStorage.removeItem(LS_DAY_KEY);localStorage.removeItem(PENDING_EXTRAS_KEY);
     const trainingStyle=getTrainingStyle(),candidateBellKg=getCandidateBellKg(),session={circuit:testSkills(trainingStyle).map(skill=>({exercise:skill.label,baseExercise:skill.label,testKey:skill.key,testMax:skill.max,testDetail:skill.detail,patternLabel:'Big Six Skill'}))};
@@ -999,10 +992,8 @@
     if(localStorage.getItem(LS_ONBOARDING_KEY) !== "1") return;
     if(loadActive()||openingDue()) return;
     if(appModal && appModal.classList.contains("show")) return;
-    const sessions = benchmarkCycleSessions();
-    if(sessions < 42) return;
-    const volume=bellTestVolumeStatus();
-    if(!volume.complete) return;
+    const {sessions,eligible}=bellTestAvailability();
+    if(sessions<42 || !eligible)return;
     const lastFailedAtCount=ensureBenchmarkCycle().lastFailedAtCount;
     if(Number.isInteger(lastFailedAtCount)&&sessions-lastFailedAtCount<14)return;
     const tier = sessions >= 56 ? "push" : "nudge";
@@ -1067,7 +1058,7 @@
     openModal({
       title:'Start Calibration',
       text:'Confirm a starting bell you control for all six skills. This is one round, with full rest between exercises — not a timed circuit.',
-      bodyHTML:'<label class="cal-weight">Starting bell (kg)<input id="calibrationBellKg" class="benchmarkInput" type="number" inputmode="numeric" min="4" max="92" step="2" required value="'+getCurrentBellKg()+'"></label><p id="calibrationDoubles" class="small"></p><p class="small">Warm up first. Check each skill only after completing every listed rep with control, on both sides where shown. If a skill is not ready, choose a lighter bell and reassess all six.</p><div class="cal-skills">'+BENCHMARK_SKILLS.map(skill=>'<label class="cal-skill"><input type="checkbox" data-cal-skill="'+skill.key+'"><span><strong>'+skill.label+'</strong><span class="small">'+skill.detail+' reps'+(['swing','getup','press','snatchSkill'].includes(skill.key)?' · left + right':' · two bells')+'</span></span></label>').join('')+'</div><p id="calibrationStatus" class="small" role="status" aria-live="polite"></p><p class="small">Path of Strength uses 3–5 reps for grinds and 5–10 for ballistics. Path of Hypertrophy uses 6–12 and 10–20. The Bell Test needs 28 completed strength-training days plus the six current-bell volume targets shown in Options → Bell Test. Reminders at 42 and 56 wait until both are complete. Zone 2 and recovery do not count.</p>',
+      bodyHTML:'<label class="cal-weight">Starting bell (kg)<input id="calibrationBellKg" class="benchmarkInput" type="number" inputmode="numeric" min="4" max="92" step="2" required value="'+getCurrentBellKg()+'"></label><p id="calibrationDoubles" class="small"></p><p class="small">Warm up first. Check each skill only after completing every listed rep with control, on both sides where shown. If a skill is not ready, choose a lighter bell and reassess all six.</p><div class="cal-skills">'+BENCHMARK_SKILLS.map(skill=>'<label class="cal-skill"><input type="checkbox" data-cal-skill="'+skill.key+'"><span><strong>'+skill.label+'</strong><span class="small">'+skill.detail+' reps'+(['swing','getup','press','snatchSkill'].includes(skill.key)?' · left + right':' · two bells')+'</span></span></label>').join('')+'</div><p id="calibrationStatus" class="small" role="status" aria-live="polite"></p><p class="small">Strength uses 3–5 reps for grinds and Hypertrophy uses 6–12. Ballistic finishers use 5–10 reps per minute on Strength and 3–10 reps per 30 seconds on Hypertrophy. The Bell Test needs 28 completed strength-training days plus the six current-bell volume targets shown in Options → Bell Test. After 42 training days, an outstanding press, squat or clean goal gets the first slot when its pattern leads the circuit. Bell Test reminders at 42 and 56 days require all six checks. Zone 2 and recovery do not count.</p>',
       actionsHTML:'<button id="btnCalClose" class="btn">Cancel</button><button id="btnUseRecommendedCal" class="btn primary" disabled>Confirm starting bell</button>'
     });
     const weight=document.getElementById('calibrationBellKg'),button=document.getElementById('btnUseRecommendedCal');
@@ -1123,8 +1114,8 @@
       return timerAudioContext;
     }catch{return null;}
   }
-  function scheduleBellTone(ctx,kind){
-    const gong=kind==='gong',now=ctx.currentTime+0.015;
+  function scheduleBellTone(ctx,kind,delay=0){
+    const gong=kind==='gong',now=ctx.currentTime+0.015+delay;
     // Frequency, peak gain, decay length. Close modes give the gong a gentle beat.
     const modes=kind==='countdown' ? [[880,.22,.12]] : gong?
       [[196,.23,7.5],[197.2,.035,6.5],[384.2,.13,6],[541,.075,4.5],[813,.04,3],[1186,.018,1.8]]:
@@ -1149,7 +1140,12 @@
       const ctx=prepareTimerAudio();if(!ctx)return;
       if(ctx.state!=='running')await ctx.resume();
       scheduleBellTone(ctx,kind);
+      if(kind==='rest-end')scheduleBellTone(ctx,'ting',0.32);
     }catch{}
+  }
+
+  function playCountdownSecond(seconds){
+    if(seconds>=1 && seconds<=3)playTimerSound('countdown');
   }
 
   function beep(times=3){
@@ -1325,6 +1321,11 @@
     return index<0?Infinity:index;
   }
   function rootPriority(patterns){
+    const firstRoot=ROOT_LIFTS.find(root=>root.patternKey===patterns[0]);
+    if(firstRoot && getCandidateBellKg()!==null && benchmarkCycleSessions()>=42){
+      const target=bellTestVolumeStatus().checks.find(check=>check.name===firstRoot.name);
+      if(target && !target.complete)return firstRoot;
+    }
     const records=completedKettlebellRecords(),last=recordedMainNames(records[0]);
     const due=ROOT_LIFTS.filter(root=>patterns.includes(root.patternKey)&&!last.has(root.name)).map(root=>({...root,gap:rootGap(root.name,records)})).filter(root=>root.gap>=4);
     if(!due.length)return null;
@@ -1342,66 +1343,6 @@
   }
 
   // -------------------------
-  // Path Of Strength - Lesson of the Day (Shuffle Bag)
-  // -------------------------
-  const LS_LESSON_KEY = "cw_lessons_bag_v4";
-
-  const LESSONS = [
-  "<strong>The Quiet Work</strong><br>Most of what makes you strong will never look remarkable.<br><br>It happens in ordinary mornings, familiar movements, and sessions that leave no story worth telling. A single practice changes little. A hundred change the person who returns for the next.<br><br>Do not wait for training to feel extraordinary. Learn to respect the work that does not ask for applause.<br><br><em>The path is built on ordinary days.</em>",
-  "<strong>What You Are Building</strong><br>Every choice places another stone in a house you will one day inhabit.<br><br>Some stones are laid when you train. Others are laid when you rest, listen, keep a promise, or walk away from something that does not matter.<br><br>You may not see the shape of the whole building yet. That does not make today&#x27;s work insignificant.<br><br><em>Build a life you would want to live inside.</em>",
-  "<strong>The Small Promise</strong><br>Grand intentions are easy to admire. Small promises are harder to keep.<br><br>Five thoughtful minutes can reveal more about your direction than an impressive plan you never begin. The smallest action is not beneath you if it carries you toward the person you want to become.<br><br>Let the promise be simple enough to honour on an ordinary day.<br><br><em>Keep the small promise. Then keep another.</em>",
-  "<strong>The Step Beneath You</strong><br>A distant summit can guide your direction, but it cannot tell you where to place your foot.<br><br>Look too far ahead and the path becomes a burden of imagined miles. Look only at the next step and you may forget why you began.<br><br>Keep the summit in sight. Give the ground beneath you your full attention.<br><br><em>Direction belongs to the horizon. Action belongs to today.</em>",
-  "<strong>Nothing to Prove</strong><br>Not every difficult day is a verdict.<br><br>A missed repetition is information. A slow session is information. Even an unexpected success is only a glimpse of what you can do today.<br><br>When you stop asking every experience to prove your worth, you become free to learn from it.<br><br><em>Practice is a place to learn, not a court in which to be judged.</em>",
-  "<strong>Beyond the Numbers</strong><br>A number can describe a performance. It cannot describe a person.<br><br>Weights rise and fall. Speed changes. Seasons ask different things of us. If your identity depends on a result, every difficult day threatens more than your training.<br><br>Be proud of what you achieve, but let your character rest on deeper ground.<br><br><em>You are more than the weight you lift.</em>",
-  "<strong>The Thirst for More</strong><br>There is always another bell, another milestone, another mountain beyond the one you have climbed.<br><br>Ambition can give a journey direction. But when every achievement immediately becomes insufficient, no arrival brings peace.<br><br>Learn to pursue more without treating what you already have as less.<br><br><em>Let progress enrich your life, not consume it.</em>",
-  "<strong>Guard the Inner Weather</strong><br>A mind can turn a passing cloud into a permanent season.<br><br>Notice what you repeatedly feed your attention: doubt, resentment, comparison, or possibility. You cannot command every thought to disappear, but you can choose which ones deserve a place at your table.<br><br>Protect your attention as carefully as you protect your training time.<br><br><em>Not every thought deserves to lead you.</em>",
-  "<strong>Gather the Good</strong><br>At the end of a difficult day, the mind often remembers the one thing that went wrong.<br><br>But perhaps you showed up. Perhaps you moved with greater control. Perhaps you listened when your body asked for less.<br><br>Notice these things without pretending the day was perfect. Learn from the mistake, and do not overlook the good.<br><br><em>What you notice becomes part of the story you carry.</em>",
-  "<strong>Beneath the Surface</strong><br>People see the lift. They do not see the quiet repetitions that made it possible.<br><br>A moment of strength may appear sudden, but its roots often reach back through months of unremarkable practice.<br><br>Do not arrange your training around being seen at your best. Arrange it around becoming capable when nobody is watching.<br><br><em>The visible moment belongs to the invisible work.</em>",
-  "<strong>Your Own Ground</strong><br>Another person&#x27;s path may look smoother from where you stand.<br><br>You see their summit, not every turn that led there. Comparing your unfinished journey with someone else&#x27;s highlight is a poor way to choose your direction.<br><br>Learn from others without abandoning your own ground.<br><br><em>Water the roots beneath your feet.</em>",
-  "<strong>The Difficult Ascent</strong><br>A rough trail asks questions a level road never will.<br><br>It asks you to adjust your footing, find another route, and continue without the comfort of certainty. Difficulty does not automatically make you wiser, but your response to it can.<br><br>When the path changes, look for what it teaches rather than only what it takes away.<br><br><em>An obstacle can become part of your strength.</em>",
-  "<strong>The Words You Carry</strong><br>The words you speak to yourself become the atmosphere in which you practise.<br><br>&#x27;I cannot do this&#x27; closes a door. &#x27;I cannot do this yet&#x27; leaves it unlocked. Neither sentence changes the weight in your hand, but one gives you room to learn.<br><br>Speak with honesty, and leave room for possibility.<br><br><em>Use words that help you take the next step.</em>",
-  "<strong>A Practised Mind</strong><br>Calm is not something you borrow for five minutes before a difficult effort.<br><br>It grows through small decisions: returning your attention, questioning a harsh assumption, choosing patience when irritation would be easier.<br><br>The mind learns through repetition, just as the body does.<br><br><em>Practise the way you wish to meet difficulty.</em>",
-  "<strong>The Long Plateau</strong><br>Sometimes the path seems flat for so long that you wonder whether you are moving at all.<br><br>But adaptation is rarely visible on demand. Skill becomes quieter. A familiar weight becomes steadier. The next step arrives without announcing itself.<br><br>A plateau is not proof that the journey has ended. It is a reason to observe carefully and continue wisely.<br><br><em>Not all growth announces itself.</em>",
-  "<strong>Every Detail Matters</strong><br>A strong movement is not made by effort alone.<br><br>Breath, position, balance, timing, attention, and intention meet in a single moment. None must be perfect, but each deserves care.<br><br>Small details are not distractions from the larger goal. They are the means through which the goal becomes possible.<br><br><em>Bring your whole attention to the work in front of you.</em>",
-  "<strong>Roots Before Branches</strong><br>A tree may appear unchanged while its roots reach deeper into the earth.<br><br>So it is with training. Some seasons build the foundations that allow a later season to flourish. You cannot always measure those foundations by looking at the branches.<br><br>Do not rush to display growth before you have learned to support it.<br><br><em>Give the roots time.</em>",
-  "<strong>The Familiar Resistance</strong><br>Some days you will feel too tired, too busy, or too doubtful to begin.<br><br>Sometimes that is a signal to recover. Sometimes it is ordinary resistance to doing something worthwhile. Wisdom lies in learning the difference, not in ignoring every feeling.<br><br>Ask what the moment truly requires, then respond deliberately.<br><br><em>Discipline is thoughtful action, not blind force.</em>",
-  "<strong>Where You Stand</strong><br>Your body can be in one place while your mind lives an hour ahead.<br><br>The next appointment, the unfinished task, the imagined result: each can pull you away from the moment that is actually yours.<br><br>Feel the ground. Set your breath. Do what this moment asks. Then move on.<br><br><em>Be where your feet are.</em>",
-  "<strong>A Compass Beyond the Summit</strong><br>A goal tells you what you hope to reach. A purpose tells you why you are travelling.<br><br>You may miss a target because life changes, time is short, or your body needs rest. Your purpose can remain intact: to be capable, dependable, curious, and present.<br><br>Use goals as landmarks, not as the definition of the journey.<br><br><em>Follow a direction worth keeping when the destination changes.</em>",
-  "<strong>Release the Outcome</strong><br>You can choose your preparation. You cannot command every result.<br><br>The harder you grip a future outcome, the less space you leave for the work of the present. Set your intention, do what you can, and allow the result to tell you what to learn next.<br><br>Let go of the demand that every effort must reward you immediately.<br><br><em>Commit to the work. Release the verdict.</em>",
-  "<strong>Begin Again</strong><br>A setback does not erase the road already travelled.<br><br>There will be missed sessions, disappointing tests, injuries, interruptions, and choices you wish you had made differently. None has to become your final chapter.<br><br>Take responsibility for the next step without turning yesterday into a permanent identity.<br><br><em>The path remains open to those willing to return.</em>",
-  "<strong>What Is Yours to Choose</strong><br>A result may depend on weather, timing, other people, and circumstances beyond your reach.<br><br>Your effort, attention, honesty, and response are closer to home. Put your energy where it can become action.<br><br>This does not mean the outcome is unimportant. It means your peace need not depend entirely upon it.<br><br><em>Own your choices. Do not try to own the world.</em>",
-  "<strong>In the Storm</strong><br>When circumstances change suddenly, the old plan may no longer fit.<br><br>First see what is true. Then ask what remains possible. Perhaps the step is smaller now. Perhaps the route bends away from the summit for a while.<br><br>Adaptation is not surrender. It is how you keep moving through a world that does not promise clear skies.<br><br><em>Find the next useful action.</em>",
-  "<strong>A Steady Compass</strong><br>Feelings are visitors. Some are welcome; others arrive uninvited.<br><br>Listen to them, but do not ask them alone to decide the direction of your life. Choose a few principles you believe in, then let them guide you when enthusiasm fades or frustration rises.<br><br>The point is not to feel the same every day. It is to remain recognisably yourself.<br><br><em>Let principles guide what moods cannot.</em>",
-  "<strong>Strength Has a Volume Knob</strong><br>Not every moment requires your highest intensity.<br><br>Sometimes strength is an explosive effort. Sometimes it is a steady breath, a measured pace, or the restraint to stop before you have spent everything.<br><br>Learn to turn your effort up when the moment asks for power and down when it asks for patience.<br><br><em>Control is knowing how much strength to use.</em>",
-  "<strong>Walk Without an Audience</strong><br>The imagined opinions of others can become invisible walls.<br><br>They may keep you from trying, changing direction, or choosing a quieter life than someone else expects. Listen to good counsel, but do not give strangers the authority to define your path.<br><br>And allow others the same freedom to walk theirs.<br><br><em>Live by conviction, not by an imaginary crowd.</em>",
-  "<strong>Become Through Practice</strong><br>An identity is not made real by naming it once.<br><br>It takes shape in repeated actions: the care you bring, the commitments you honour, the way you respond when no one would notice an easier choice.<br><br>You do not need to become a different person overnight. Become a little more like the person you intend to be today.<br><br><em>Becoming is something you practise.</em>",
-  "<strong>More Than One Answer</strong><br>A tree does not endure the wind by becoming rigid. It grows roots deep enough to hold and branches flexible enough to move.<br><br>Strength deserves the same breadth. Push, pull, squat, hinge, carry, climb, rise, brace, and adapt. Learn the fundamentals deeply, but do not mistake a single perfect movement for a complete body.<br><br>Life will not always ask its questions in the order you practised them.<br><br><em>Build a body with more than one answer.</em>",
-  "<strong>Walk the Path</strong><br>A new road looks promising because you have not yet met its difficult miles.<br><br>There will always be another programme, another method, another cleaner way to begin. But a path only becomes yours through the time you spend walking it.<br><br>Choose a structure that makes progress possible and a rhythm that makes returning possible. Then allow repetition to do its quiet work.<br><br><em>Stop redesigning the road. Practice it.</em>",
-  "<strong>Strength for Life</strong><br>The purpose of strength is not to keep you in the place where you built it.<br><br>It is to help you lift a child, climb a hill, ride a trail, carry what matters, and still have energy for the people waiting at home.<br><br>Train with intention. Recover without guilt. Let strength enlarge your life rather than compete with it.<br><br><em>Build strength for the life you want to live.</em>"
-];
-
-  function loadLessonBag(){
-    try{
-      const saved = localStorage.getItem(LS_LESSON_KEY);
-      if(saved){
-        const parsed = JSON.parse(saved);
-        if(Array.isArray(parsed)){const valid=[...new Set(parsed.filter(value=>LESSONS.includes(value)))];if(valid.length)return valid;}
-      }
-    }catch{}
-    const fresh = shuffle(LESSONS);
-    localStorage.setItem(LS_LESSON_KEY, JSON.stringify(fresh));
-    return fresh;
-  }
-
-  function drawLesson(){
-    let bag = loadLessonBag();
-    const lesson = bag.shift();
-    if(bag.length === 0){
-      bag = shuffle(LESSONS);
-    }
-    localStorage.setItem(LS_LESSON_KEY, JSON.stringify(bag));
-    return lesson;
-  }
   function refillSubcategoryBag(patternKey, mem){
     const settings = loadExerciseSettings();
     const subcats = Object.keys(LIB[patternKey].subcats).filter(sc => availableFrom(LIB[patternKey].subcats[sc].exercises, settings).length);
@@ -1741,11 +1682,14 @@
     if(!circuit?.running || circuit.left<=0)return;
     if(restDeadline){stopRest();return;}
     restDeadline=Date.now()+seconds*1000;
+    let previous=seconds;
     const tick=()=>{
       const button=document.getElementById('btnRest');
       if(!button || !circuit.running || (circuit._endAt && circuit._endAt<=Date.now())){stopRest();return;}
       const left=Math.max(0,Math.ceil((restDeadline-Date.now())/1000));
-      if(left===0){stopRest();playTimerSound('ting');return;}
+      if(left===0){stopRest();playTimerSound('rest-end');return;}
+      if(left<previous)playCountdownSecond(left);
+      previous=left;
       button.textContent='Rest '+fmt(left);button.setAttribute('aria-pressed','true');button.setAttribute('aria-label','Cancel rest, '+left+' seconds remaining');
       restTimeout=setTimeout(tick,250);
     };
@@ -1916,7 +1860,9 @@
   // -------------------------
   // Gate
   // -------------------------
-  function applyPracticeRhythm(gateMode){ return {mode:gateMode,reason:null}; }
+  function scheduledMode(total,zone2Due){
+    return zone2Due&&total>=2?'ZONE2':gateMode(total);
+  }
 
   function countCompletedPracticeSession(sessionNumber){
     const tc = loadTrainCount();
@@ -1955,18 +1901,59 @@
       const circuitSeconds=getCircuitSeconds(day.total);
       day.circuitSeconds=circuitSeconds;saveDayState(day);
       saveActive({...base,phase:'TRAINING',session,modality,practiceMode:'progression',...focus,trainingNumber:day.trainingNumber || nextProgressionTrainingNumber(mode,'progression'),practiceFormat:'standard',circuitSeconds,timers:{circuitLeft:circuitSeconds,finisherLeft:session.finisher.minutes*60}});
+    }else if(mode==='ZONE2'){
+      saveActive({...base,phase:'ZONE2',scheduledZone2:true,plannedSeconds:1800,activity:'Other',timers:{zone2Left:1800}});
     }else if(mode==='WALK') saveActive({...base,phase:'WALK_PICKER',timers:{}});
     else saveActive({...base,phase:'MOBILITY',timers:{mobilityLeft:DUR.mobilitySec},mobilityChecks:{}});
   }
   function validRecoveryRatings(r){return !!r&&typeof r==='object'&&!Array.isArray(r)&&Object.keys(r).length===3&&['recovery','energy','sleep'].every(k=>Number.isInteger(r[k])&&r[k]>=1&&r[k]<=5);}
   function recoveryRatingsText(r){return 'Recovery '+r.recovery+'/5 · Energy '+r.energy+'/5 · Sleep '+r.sleep+'/5';}
+  function zone2CycleEnabled(){return localStorage.getItem(ZONE2_CYCLE_KEY)!=='0';}
+  function zone2CycleDue(){
+    if(!zone2CycleEnabled())return false;
+    const cycle=loadPatternCycle();
+    if(cycle.next!==0||!cycle.lastSessionId)return false;
+    // Completed sessions are appended in order. Updating a finisher keeps its original position.
+    const records=readLogbook();
+    const last=records.findIndex(r=>r.kind==='training'&&r.id===cycle.lastSessionId);
+    return last>=0&&!records.slice(last+1).some(r=>r.kind==='zone2');
+  }
   function renderGate(existing){
     const ratings=validRecoveryRatings(existing?.recoveryRatings)?{...existing.recoveryRatings}:{recovery:null,energy:null,sleep:null};
     const fields=[['recovery','Recovery'],['energy','Energy'],['sleep','Sleep quality']];
-    leftCard.innerHTML=welcomeBack()+'<div class="gate-heading"><p class="eyebrow">Daily check-in</p><h2>Recovery Gate</h2></div><p class="small">How do you feel today? Rate each area. Three stars or more keeps your usual training available.</p><div class="gate-grid">'+fields.map(([key,label])=>'<fieldset class="recovery-rating"><legend>'+label+'</legend><div class="rating-scale"><span class="small">Low</span><div class="rating-stars">'+[1,2,3,4,5].map(n=>'<label class="rating-star"><input type="radio" name="rating-'+key+'" data-rating="'+key+'" value="'+n+'" aria-label="'+label+': '+n+' of 5" '+(ratings[key]===n?'checked':'')+'><span aria-hidden="true">★</span></label>').join('')+'</div><span class="small">High</span></div><p class="small rating-value" data-rating-value="'+key+'" aria-live="polite"></p></fieldset>').join('')+'</div><div class="hr"></div><p id="gateAdvice" aria-live="polite"></p><button id="btnStartSession" class="btn primary" disabled>Start practice</button><div class="hr"></div><p class="small">Or choose a separate practice.</p><div class="gate-alternatives"><button id="btnGateKbMobility" class="btn">KB Mobility</button><button id="btnGateGeneralMobility" class="btn">Mobility</button><button id="btnGateZone2" class="btn">Zone 2</button></div>';
-    const update=()=>{const complete=validRecoveryRatings(ratings),total=Object.values(ratings).filter(n=>n>=3).length;document.getElementById('gateAdvice').textContent=complete?total+'/3 areas at 3+ · '+modeName(gateMode(total)):'Rate all three areas to choose today’s practice.';document.getElementById('btnStartSession').disabled=!complete;fields.forEach(([key])=>{leftCard.querySelector('[data-rating-value="'+key+'"]').textContent=ratings[key]===null?'Not rated':ratings[key]+' / 5';leftCard.querySelectorAll('[data-rating="'+key+'"]').forEach(input=>input.parentElement.classList.toggle('filled',Number(input.value)<=ratings[key]));});};
+    leftCard.innerHTML=welcomeBack()+'<div class="gate-heading"><p class="eyebrow">Daily check-in</p><h2>Recovery Gate</h2></div><p class="small">How do you feel today? Rate each area. Three stars or more keeps your usual training available.</p><div class="gate-grid">'+fields.map(([key,label])=>'<fieldset class="recovery-rating"><legend>'+label+'</legend><div class="rating-scale"><span class="small">Low</span><div class="rating-stars">'+[1,2,3,4,5].map(n=>'<label class="rating-star"><input type="radio" name="rating-'+key+'" data-rating="'+key+'" value="'+n+'" aria-label="'+label+': '+n+' of 5" '+(ratings[key]===n?'checked':'')+'><span aria-hidden="true">★</span></label>').join('')+'</div><span class="small">High</span></div><p class="small rating-value" data-rating-value="'+key+'" aria-live="polite"></p></fieldset>').join('')+'</div><div class="hr"></div><p id="gateAdvice" aria-live="polite"></p><button id="btnStartSession" class="btn primary" disabled>Start practice</button><div id="gateSupport"><div class="hr"></div><p class="small" id="supportHint">Or choose a separate practice.</p><div class="gate-alternatives"><button id="btnGateKbMobility" class="btn">KB Mobility</button><button id="btnGateGeneralMobility" class="btn">Mobility</button><button id="btnGateZone2" class="btn" aria-describedby="supportHint">Zone 2</button></div></div>';
+    const due=zone2CycleDue(),start=document.getElementById('btnStartSession');
+    let skip=null;
+    if(due){
+      leftCard.querySelector('.gate-heading .eyebrow').textContent='4:1 rotation · Session 5 of 5';
+      leftCard.querySelector('.gate-heading + p').textContent='Four circuits complete. Check in for 30 minutes of Zone 2.';
+      skip=document.createElement('button');
+      skip.className='btn';skip.id='skipCycleZone2';skip.hidden=true;
+      skip.textContent='Skip Zone 2 and start circuit 1';
+      start.after(skip);
+    }
+    const update=()=>{
+      const complete=validRecoveryRatings(ratings),total=Object.values(ratings).filter(n=>n>=3).length;
+      const mode=scheduledMode(total,due);
+      document.getElementById('gateAdvice').textContent=complete?total+'/3 areas at 3+ · '+modeName(mode):'Rate all three areas to choose today’s practice.';
+      start.disabled=!complete;
+      start.textContent=due&&(!complete||mode==='ZONE2')?'Start Zone 2 · 30 min':'Start practice';
+      if(skip)skip.hidden=!complete||mode!=='ZONE2';
+      fields.forEach(([key])=>{
+        leftCard.querySelector('[data-rating-value="'+key+'"]').textContent=ratings[key]===null?'Not rated':ratings[key]+' / 5';
+        leftCard.querySelectorAll('[data-rating="'+key+'"]').forEach(input=>input.parentElement.classList.toggle('filled',Number(input.value)<=ratings[key]));
+      });
+    };
     leftCard.querySelectorAll('[data-rating]').forEach(input=>input.onchange=()=>{ratings[input.dataset.rating]=Number(input.value);update();});
-    document.getElementById('btnStartSession').onclick=()=>{if(!validRecoveryRatings(ratings))return;const scores=Object.fromEntries(Object.entries(ratings).map(([k,n])=>[k,n>=3])),total=Object.values(scores).filter(Boolean).length,mode=gateMode(total);const day={day:todayKey(),gateVersion:2,scores,recoveryRatings:{...ratings},total,modeLocked:mode,sessionNumber:(loadTrainCount().n||0)+1,trainingNumber:nextProgressionTrainingNumber(mode,'progression')};saveDayState(day);startPractice(day);boot();};
+    const begin=useRotation=>{
+      if(!validRecoveryRatings(ratings))return;
+      const scores=Object.fromEntries(Object.entries(ratings).map(([k,n])=>[k,n>=3]));
+      const total=Object.values(scores).filter(Boolean).length,mode=scheduledMode(total,useRotation&&due);
+      const day={day:todayKey(),gateVersion:2,scores,recoveryRatings:{...ratings},total,modeLocked:mode,sessionNumber:(loadTrainCount().n||0)+1,trainingNumber:nextProgressionTrainingNumber(mode,'progression')};
+      saveDayState(day);startPractice(day);boot();
+    };
+    start.onclick=()=>begin(true);
+    if(skip)skip.onclick=()=>begin(false);
     document.getElementById('btnGateKbMobility').onclick=()=>startStandaloneSupport('kettlebell');
     document.getElementById('btnGateGeneralMobility').onclick=()=>startStandaloneSupport('general');
     document.getElementById('btnGateZone2').onclick=()=>startStandaloneSupport('zone2');
@@ -2055,13 +2042,14 @@
     const extras=!!active.circuitCompleted,session=active.session;
     // An interrupted practice from an earlier version still completes with its original carry.
     if(extras&&!session.finisher)return renderLegacyExtrasTraining(active);
-    const cycleInfo=Number.isInteger(session.kbCycleStep)?'<p class="small">Kettlebell · Session '+(session.kbCycleStep+1)+'/4 · No '+['hinge','push','pull','squat'][session.kbCycleStep]+' exercise in this circuit</p>':'';
+    const cycleInfo=Number.isInteger(session.kbCycleStep)?'<p class="small">Kettlebell · Circuit '+(session.kbCycleStep+1)+'/4 · No '+['hinge','push','pull','squat'][session.kbCycleStep]+' exercise in this circuit</p>':'';
     const circuitSeconds=[900,1200,1500,1800].includes(active.circuitSeconds)?active.circuitSeconds:1200;
     const circuitHeading='Main circuit · '+circuitSeconds/60+' minutes';
+    const previousFinisher=extras?previousFinisherReps(session.finisher.name):'';
     const circuitHelp='Rest as needed; rest is included in the circuit time.';
     const card=(name,details,counterKey=null)=>{const image=exerciseImageSrc(name),counter=counterKey==='getup'?getUpCounter(active):counterKey?setCounter(active,counterKey,name):'';return '<div class="exercise"><div class="ex-left"><div class="ex-title">'+escapeHTML(name)+(isBigSixExercise(name)?'<span class="pill big-six '+(name==='Two-Arm Swing'?'big-six-variant':'')+'">Big Six</span>':'')+'</div><div class="ex-meta">'+details+'</div>'+counter+'</div>'+(image?'<button class="exercise-thumb-btn" data-ex-name="'+escapeHTML(name)+'" data-ex-img="'+image+'"><img class="exercise-thumb" src="'+image+'" alt="'+escapeHTML(name)+'"></button>':'')+'</div>';};
-    leftCard.innerHTML='<h2>'+(extras?'Circuit complete ✓':'Today')+'</h2>'+cycleInfo+(active.rotationDay?'<p class="small">4:1 rotation · Hypertrophy circuit</p>':'')+
-      (extras?'<p class="small">Your circuit is saved. Add an accessory if you want, then complete or skip today’s Finisher.</p>'+(session.optional?'<h3>Accessory</h3>'+card(session.optional,formatExtraPrescription(session.optionalBase||session.optional),'accessory'):'')+'<h3>'+escapeHTML(finisherKindLabel(session.finisher.kind))+' · '+session.finisher.minutes+' minutes</h3>'+card(session.finisher.name,session.finisher.kind==='carry'?'Choose a steady distance or quality walk.':('EMOM · 5–20 quality reps each minute'+(isUnilateralExercise(session.finisher.name)?' · Alternate hands each minute.':'')+(['One-Arm Swing','Snatch'].includes(session.finisher.name)?' Six consecutive rounds of 10+ at your current bell meet the volume check.':''))+(previousFinisherReps(session.finisher.name)?' · '+previousFinisherReps(session.finisher.name):''),session.finisher.kind==='carry'?null:'finisher'):
+    leftCard.innerHTML='<h2>'+(extras?'Circuit complete ✓':'Today')+'</h2>'+cycleInfo+
+      (extras?'<p class="small">Your circuit is saved. Add an accessory if you want, then complete or skip today’s Finisher.</p>'+(session.optional?'<h3>Accessory</h3>'+card(session.optional,formatExtraPrescription(session.optionalBase||session.optional),'accessory'):'')+'<h3>'+escapeHTML(finisherKindLabel(session.finisher.kind))+' · '+session.finisher.minutes+' minutes</h3>'+card(session.finisher.name,finisherPrescription(session.finisher)+(previousFinisher?' · '+previousFinisher:''),session.finisher.kind==='carry'?null:'finisher'):
       '<details class="warmup"><summary>Warm-up</summary><ul class="warmup-list"><li>Three way neck</li><li>Fingers &amp; Wrist</li><li>Elbow Circles</li><li>Halo</li><li>Egyptian</li><li>Hip circles</li><li>Toes, Feet, Ankle</li><li>Prying Cobra</li><li>Frog</li><li>Tug Of War Squat</li></ul></details><details class="warmup getup-opener"><summary>Optional Get-Up opener · 3–5 × 1 + 1</summary><p class="small">Open when time allows. Skip it freely when today calls for the circuit only.</p>'+card('Get-Up','3–5 sets per side · each set is 1 + 1','getup')+'</details><h3>'+circuitHeading+'</h3><p class="small">'+circuitHelp+'</p><p class="small" style="margin:8px 0">Optional: record each completed set below. For one-sided exercises, count reps per side after completing both sides.</p><div style="display:grid;gap:10px">'+session.circuit.map((item,index)=>card(item.exercise,item.patternLabel+' · '+circuitPrescription(item,active),'circuit:'+index)).join('')+'</div><p class="small">After the circuit, choose whether to add an accessory and today’s Finisher.</p><div class="session-actions"><button id="btnFinish" class="btn primary">Finish circuit</button></div>');
     leftCard.querySelectorAll('[data-ex-img]').forEach(btn=>btn.onclick=()=>openExercisePreview(btn.dataset.exName,btn.dataset.exImg));
     bindSetCounters(active.id);bindExerciseLoads(active.id);bindGetUpCounter(active.id);
@@ -2097,23 +2085,130 @@
   function renderFinisherTimer(active){
     stopRest();document.body.classList.add('has-timer');document.getElementById('rightCard').classList.add('active');
     const finisher=active.session.finisher,total=finisher.minutes*60,label=finisherKindLabel(finisher.kind);
-    rightInner.innerHTML='<h2>'+escapeHTML(label)+' · '+finisher.minutes+' minutes</h2><div id="timeDisplay" class="time" role="timer" aria-live="off"></div><div class="row timer-actions"><button id="btnStartFinisher" class="btn primary">'+(finisher.kind==='carry'?'Start timer':'Start EMOM')+'</button><button id="btnSkipFinisher" class="btn">Skip Finisher</button></div><p class="small timer-philosophy">'+(finisher.kind==='carry'?'Move steadily; cover the greatest safe distance you can with good posture.':'A clear tone marks each new minute. Enter reps per round once for the whole finisher.')+'</p>';
-    const t=makeTimer(total,left=>{const a=loadActive();if(a&&a.id===active.id){a.timers=a.timers||{};a.timers.finisherLeft=left;saveActive(a);}});timers.finisher=t;t.left=Math.max(0,active.timers?.finisherLeft??total);
-    let lastCueSecond=t.left;
+    const carryIntervals=finisher.kind==='carry'&&intervalOf(finisher)===30;
+    const help=carryIntervals?'One tone to rest. A double tone starts the next carry.':finisher.kind==='carry'?'A tone marks each minute.':'A tone starts each round. Enter your reps per round once for the whole finisher.';
+    rightInner.innerHTML='<h2>'+escapeHTML(label)+' · '+finisher.minutes+' minutes</h2><div id="timeDisplay" class="time" role="timer" aria-live="off"></div><div class="row timer-actions"><button id="btnStartFinisher" class="btn primary">Start</button><button id="btnSkipFinisher" class="btn">Skip Finisher</button></div><p class="small timer-philosophy">'+help+'</p>';
     const start=document.getElementById('btnStartFinisher'),skip=document.getElementById('btnSkipFinisher');
-    const update=()=>{document.getElementById('timeDisplay').textContent=fmt(t.left);start.textContent=t.left<=0?'Finish session':t.running?'Pause timer':t.left<total?(finisher.kind==='carry'?'Resume timer':'Resume EMOM'):(finisher.kind==='carry'?'Start timer':'Start EMOM');skip.hidden=t.left<=0;};
-    t._onTick=(left,seconds)=>{
-      t._persistTick(left,seconds);
-      if(t.running && left>0 && left<lastCueSecond){
-        const untilMinute=left%60;
-        if(untilMinute===0)playTimerSound('ting');
-        else if(untilMinute<=3)playTimerSound('countdown');
+    const volumeChoice=isVolumeFinisher(finisher)&&finisher.intervalSeconds!==undefined&&styleInterval(active.trainingStyle)===30
+      ? document.createElement('input'):null;
+    if(volumeChoice){
+      volumeChoice.id='finisherVolumeEMOM';
+      volumeChoice.type='checkbox';
+      volumeChoice.checked=intervalOf(finisher)===60;
+      const label=document.createElement('label');
+      label.className='weekday-option';
+      label.append(volumeChoice,document.createTextNode('Use 60-second rounds instead'));
+      const goal=document.createElement('p');
+      goal.className='small';
+      goal.textContent='Volume goal · '+(volumeChoice.checked?'10+ reps each minute':'6+ reps every 30 seconds')+' for 6 consecutive minutes at your current bell. Alternate hands each round.';
+      const counter=leftCard.querySelector('[data-rep-counter="finisher"]');
+      counter.before(label,goal);
+      volumeChoice.onchange=()=>{
+        const session=loadActive();
+        if(!session||session.id!==active.id||timer.running||started)return;
+        const f=session.session.finisher;
+        const entries=session.repEntries?.finisher;
+        if(entries?.some(Number.isInteger)&&!entries.every(n=>n===entries[0]))return;
+        f.intervalSeconds=volumeChoice.checked?60:30;
+        if(entries?.length){
+          const count=entries[0]>=minFinisherReps(f)?entries[0]:null;
+          const revised=Array(finisherRounds(f)).fill(count);
+          session.repEntries.finisher=revised;
+          session.repCounts.finisher=repTotal(revised);
+          session.setCounts.finisher=revised.filter(Number.isInteger).length;
+        }
+        saveActive(session);
+        if(session.completionRecorded)writePracticeLog(session);
+        boot();
+      };
+    }
+    const display=document.getElementById('timeDisplay');
+    const ready=document.createElement('div');
+    ready.className='label';
+    ready.textContent='Get ready';
+    display.before(ready);
+    const leadIn=5;
+    const remaining=Math.max(0,Math.min(total,active.timers?.finisherLeft??total));
+    let started=remaining<total || active.timers?.finisherStarted===true;
+    let previous=remaining;
+    timers.finisher?.pause();
+    const timer=makeTimer(total+leadIn,tick);
+    timers.finisher=timer;
+    timer.left=remaining;
+
+    function update(){
+      const preparing=timer.running && timer.left>total;
+      ready.hidden=!preparing&&!(carryIntervals&&timer.left>0);
+      if(preparing)ready.textContent='Get ready';
+      else if(carryIntervals&&timer.left>0){
+        const elapsed=Math.max(0,total-timer.left);
+        const round=Math.floor(elapsed/60)+1;
+        const hands=finisher.name==='Farmer Carry'?'Both hands':round%2?'Left hand':'Right hand';
+        ready.textContent=(elapsed%60<30?'Carry · '+hands:'Rest')+' · '+round+'/'+finisher.minutes;
       }
-      lastCueSecond=left;
+      if(volumeChoice){
+        const entries=active.repEntries?.finisher||[];
+        volumeChoice.disabled=timer.running||started||(entries.some(Number.isInteger)&&!entries.every(n=>n===entries[0]));
+      }
+      display.textContent=fmt(preparing?timer.left-total:Math.min(total,timer.left));
+      const mode=finisher.kind==='carry'?'timer':intervalOf(finisher)===30?'30s intervals':'EMOM';
+      if(timer.left<=0)start.textContent='Finish session';
+      else if(preparing)start.textContent='Cancel countdown';
+      else if(timer.running)start.textContent='Pause timer';
+      else start.textContent=(started?'Resume ':'Start ')+mode;
+      skip.hidden=timer.left<=0;
+    }
+
+    function tick(left){
+      if(!start.isConnected)return;
+      const session=loadActive();
+      if(!session || session.id!==active.id)return;
+      if(timer.running && left>total){
+        if(left<previous)playCountdownSecond(left-total);
+      }else if(timer.running){
+        if(!started){
+          started=true;
+          if(left>0)playTimerSound('ting');
+        }else if(left>0 && left<previous){
+          const untilCue=left%intervalOf(finisher);
+          if(untilCue===0)playTimerSound(carryIntervals&&left%60===0?'rest-end':'ting');
+          else playCountdownSecond(untilCue);
+        }
+        session.timers=session.timers||{};
+        session.timers.finisherLeft=left;
+        session.timers.finisherStarted=true;
+        saveActive(session);
+      }
+      previous=left;
       update();
-    };update();requestAnimationFrame(measureTimerDock);
-    start.onclick=()=>{if(t.left<=0){const a=loadActive();if(a){a.finisherStatus='completed';saveActive(a);}completeSession();return;}if(t.running){t.pause();releaseWakeLock();update();return;}prepareTimerAudio();requestWakeLock();if(t.left===total)playTimerSound('ting');t.start(()=>{playTimerSound('gong');releaseWakeLock();update();});update();};
-    skip.onclick=()=>{t.pause();const a=loadActive();if(a){a.finisherStatus='skipped';saveActive(a);}completeSession();};
+    }
+
+    update();
+    requestAnimationFrame(measureTimerDock);
+    start.onclick=()=>{
+      if(timer.left<=0){
+        const session=loadActive();
+        if(session){session.finisherStatus='completed';saveActive(session);}
+        completeSession();
+        return;
+      }
+      if(timer.running){
+        timer.pause();
+        releaseWakeLock();
+      }else{
+        prepareTimerAudio();
+        requestWakeLock();
+        if(!started)timer.left=total+leadIn;
+        timer.start(()=>{playTimerSound('gong');releaseWakeLock();update();});
+      }
+      update();
+    };
+    skip.onclick=()=>{
+      timer.pause();
+      const session=loadActive();
+      if(session){session.finisherStatus='skipped';saveActive(session);}
+      completeSession();
+    };
   }
   function renderLegacyExtrasTraining(active){
     leftCard.innerHTML='<h2>Circuit complete ✓</h2><p class="small">This practice began before Finishers were introduced. You can complete its original accessory and carry without changing its history.</p>'+(active.session.optional?'<h3>Accessory</h3><div class="exercise"><div class="ex-left"><div class="ex-title">'+escapeHTML(active.session.optional)+'</div>'+setCounter(active,'accessory',active.session.optional)+'</div></div>':'');
@@ -2421,7 +2516,7 @@
     if(!active) return;
     sessionIdentity(active);
     if(active.completionRecorded){if(readLogbook().some(r=>r.id===active.id))writePracticeLog(active);return;}
-    active.completedAt=Date.now();writePracticeLog(active);advancePatternCycle(active);advanceStrengthRotation(active);
+    active.completedAt=Date.now();writePracticeLog(active);advancePatternCycle(active);
     recordWidgetCompletion(active.mode==='FULL'||active.mode==='MINI'?'training':'recovery');
     if(!active.supplemental&&typeof active.sessionNumber==='number'){countCompletedPracticeSession(active.sessionNumber);countCompletedProgressionTrainingSession(active);}
     active.completionRecorded=true;saveActive(active);
@@ -2443,7 +2538,7 @@
   function completeSession(){
     const a=loadActive();recordCompletionOnce(a);
     if(a&&["FULL","MINI"].includes(a.mode)&&(!a.modality||a.modality==="kettlebell")){if((a.session?.finisher?a.finisherStatus:a.carryStatus)!=="completed")saveJSON(PENDING_EXTRAS_KEY,a);else if(loadJSON(PENDING_EXTRAS_KEY)?.id===a.id)localStorage.removeItem(PENDING_EXTRAS_KEY);}
-    const summaryLine=a?.mode==='ZONE2'?'Zone 2 saved in your logbook.':a && (a.mode==='FULL'||a.mode==='MINI') ? 'Training saved.' : 'Recovery saved.';
+    const summaryLine=a?.scheduledZone2?'Zone 2 saved. Your next kettlebell session starts at circuit 1.':a?.mode==='ZONE2'?'Zone 2 saved in your logbook.':a && (a.mode==='FULL'||a.mode==='MINI') ? 'Training saved.' : 'Recovery saved.';
     clearActive();
     document.body.classList.remove("practicing");
     // keep day state locked until tomorrow OR user resets; this matches your idea
@@ -2589,7 +2684,7 @@
   function openTrainingStyleSettings(){
     const active = loadActive();
     const editing = canChangeCircuitStyle(active);
-    const current=getTrainingStyle(),rotation=strengthRotation();
+    const current=getTrainingStyle();
     openModal({
       title:'Training style',
       text:editing ? 'Your choice applies to this circuit and future sessions. Your recorded reps are kept.' : 'Choose your focus for future sessions.',
@@ -2598,38 +2693,21 @@
           <span><strong id="pathLabel">Path of Hypertrophy</strong><small id="pathDescription">Switch your training focus from strength to hypertrophy.</small></span>
           <input id="hypertrophyFocus" type="checkbox" role="switch" aria-labelledby="pathLabel" aria-describedby="pathDescription" ${current==='capacity'?'checked':''}>
         </label>
-        <label id="rotationOption" class="settings-link settings-toggle">
-          <span><strong>4:1 rotation</strong><small>After four completed Strength circuits, train one Hypertrophy circuit.</small></span>
-          <input id="strengthRotation" type="checkbox" ${rotation.enabled?'checked':''} aria-label="4:1 rotation">
-        </label>
-        <label id="capacityBellOption" class="settings-link settings-toggle">
-          <span><strong>Use one lighter bell for Hypertrophy</strong><small>Use ${capacityBellKg()} kg for the fifth circuit. Strength uses ${getCurrentBellKg()} kg.</small></span>
-          <input id="capacityBellInput" type="checkbox" ${capacityBellEnabled()?'checked':''} aria-label="Use one lighter bell for Hypertrophy">
-        </label>
       </div>`,
       actionsHTML:'<button id="cancelTrainingStyle" class="btn">Cancel</button><button id="saveTrainingStyle" class="btn primary">Save style</button>'
     });
     const toggle=document.getElementById('hypertrophyFocus');
-    const rotationInput=document.getElementById('strengthRotation');
-    const update=()=>{
-      document.getElementById('rotationOption').hidden=toggle.checked;
-      document.getElementById('capacityBellOption').hidden=toggle.checked||!rotationInput.checked;
-    };
-    rotationInput.onchange=update;
-    toggle.onchange=update;
-    update();
     document.getElementById('cancelTrainingStyle').onclick=openPracticeModeSelector;
     document.getElementById('saveTrainingStyle').onclick = () => {
       const selected = toggle.checked ? 'capacity' : 'strength';
       saveTrainingStyle(selected);
-      if(selected==='strength'&&!!rotation.enabled!==rotationInput.checked)
-        saveJSON(CAPACITY_RHYTHM_KEY,{enabled:rotationInput.checked,completed:0,lastSessionId:null});
-      if (!document.getElementById('capacityBellOption').hidden) setCapacityBellEnabled(document.getElementById('capacityBellInput').checked);
       const session = loadActive();
       if (editing && canChangeCircuitStyle(session) && session.id === active.id) {
-        const focus=sessionFocus(session.modality);
-        if (session.trainingStyle!==focus.trainingStyle||session.bellKg!==focus.bellKg||!!session.rotationDay!==focus.rotationDay) {
+        const focus=sessionFocus();
+        if (session.trainingStyle!==focus.trainingStyle||session.bellKg!==focus.bellKg) {
           Object.assign(session,focus);
+          const finisher=session.session?.finisher;
+          if(finisher)finisher.intervalSeconds=defaultFinisherInterval(finisher.kind,focus.trainingStyle);
           for(const [key,load] of Object.entries(session.exerciseLoads||{})){
             if(load.mode==='default'&&!(session.setCounts?.[key]>0)&&!(session.repEntries?.[key]||[]).some(Number.isInteger))load.kg=focus.bellKg;
           }
@@ -2649,14 +2727,27 @@
     };
   }
   function practiceFormatSummary(){return 'Standard circuit timer';}
+  function zone2CycleControl(){
+    return `<label class="settings-link settings-toggle">
+      <span><strong>4:1 rotation · Zone 2</strong><small>Four kettlebell circuits, then 30 minutes of Zone 2. Skip it to start circuit 1 again.</small></span>
+      <input id="zone2AfterCycle" type="checkbox" role="switch" aria-label="4:1 rotation with Zone 2" ${zone2CycleEnabled()?'checked':''}>
+    </label>`;
+  }
   function openPracticeModeSelector(){
     stopRest();
     Object.values(timers).forEach(t=>{try{t?.pause();}catch{}});
     releaseWakeLock();
-    const sessions=benchmarkCycleSessions(),volume=bellTestVolumeStatus(),ready=sessions>=28&&volume.complete;
+    const {status:bellTestStatus}=bellTestAvailability();
     const settingRow=(id,title,detail='',disabled=false)=>id==='btnExperimentalFormat'?'':'<button id="'+id+'" class="settings-link" '+(disabled?'disabled':'')+'><span><strong>'+title+'</strong>'+(detail?'<small>'+escapeHTML(detail)+'</small>':'')+'</span><span aria-hidden="true">›</span></button>';
 
-    openModal({title:'Options',text:'Make room for your practice.',bodyHTML:'<div class="options-groups"><section><h3>Practice</h3><label class="settings-duration" for="circuitMinutes"><span>Circuit duration<small>For your next kettlebell practice</small></span><select id="circuitMinutes">'+[15,20,25,30].map(n=>'<option value="'+n+'" '+(getCircuitMinutes()===n?'selected':'')+'>'+n+' minutes</option>').join('')+'</select></label><label class="settings-duration" for="finisherMinutes"><span>Finisher duration<small>For Ballistic Push, Ballistic Pull and Loaded Carry</small></span><select id="finisherMinutes">'+[6,8,10].map(n=>'<option value="'+n+'" '+(getFinisherMinutes()===n?'selected':'')+'>'+n+' minutes</option>').join('')+'</select></label><p class="small">Rest is included. When two areas are rated 3 or higher, the circuit stays at 20 minutes or less.</p>'+settingRow('btnTrainingStyle','Training style',getTrainingStyle()==='capacity'?'Path of Hypertrophy: 6–12 reps per exercise':'Path of Strength: 3–5 reps per exercise')+settingRow('btnExperimentalFormat','Experimental practice format',practiceFormatSummary())+'</section><section><h3>Progress</h3><div class="settings-bell"><span>Current bell</span><strong>'+getCurrentBellKg()+' <small>kg</small></strong><p class="small">Double-bell lifts use 2 × this weight.</p></div>'+heaviestBellControl()+settingRow('btnBellTest','Bell Test',getCandidateBellKg()===null?'Highest testable step':ready?'Available when you feel ready':sessions+' of 28 strength-training days · '+volume.completeCount+' of 6 volume checks')+settingRow('btnBellTestHistory','Test history')+settingRow('btnMonthly','Monthly check-in')+settingRow('btnLogbook','Practice logbook')+settingRow('btnStartCalibration','Starting bell calibration','Confirm your starting weight')+'</section><section><h3>App</h3>'+settingRow('btnReminders','Reminders','Choose when PoS gently checks in')+settingRow('btnProgramGuide','Program guide')+settingRow('btnBackup','Backup & restore','Keep a copy of your practice')+settingRow('btnSafetyNotice','Safety & responsibility')+'</section></div>',actionsHTML:'<button id="btnModeCancel" class="btn primary">Close</button>'});
+    openModal({title:'Options',text:'Make room for your practice.',bodyHTML:'<div class="options-groups"><section><h3>Practice</h3><label class="settings-duration" for="circuitMinutes"><span>Circuit duration<small>For your next kettlebell practice</small></span><select id="circuitMinutes">'+[15,20,25,30].map(n=>'<option value="'+n+'" '+(getCircuitMinutes()===n?'selected':'')+'>'+n+' minutes</option>').join('')+'</select></label><label class="settings-duration" for="finisherMinutes"><span>Finisher duration<small>For Ballistic Push, Ballistic Pull and Loaded Carry</small></span><select id="finisherMinutes">'+[6,8,10].map(n=>'<option value="'+n+'" '+(getFinisherMinutes()===n?'selected':'')+'>'+n+' minutes</option>').join('')+'</select></label><p class="small">Rest is included. When two areas are rated 3 or higher, the circuit stays at 20 minutes or less.</p>'+settingRow('btnTrainingStyle','Training style',getTrainingStyle()==='capacity'?'Path of Hypertrophy: 6–12 reps per exercise':'Path of Strength: 3–5 reps per exercise')+zone2CycleControl()+settingRow('btnExperimentalFormat','Experimental practice format',practiceFormatSummary())+'</section><section><h3>Progress</h3><div class="settings-bell"><span>Current bell</span><strong>'+getCurrentBellKg()+' <small>kg</small></strong><p class="small">Double-bell lifts use 2 × this weight.</p></div>'+heaviestBellControl()+settingRow('btnBellTest','Bell Test',bellTestStatus)+settingRow('btnBellTestHistory','Test history')+settingRow('btnMonthly','Monthly check-in')+settingRow('btnLogbook','Practice logbook')+settingRow('btnStartCalibration','Starting bell calibration','Confirm your starting weight')+'</section><section><h3>App</h3>'+settingRow('btnReminders','Reminders','Choose when PoS gently checks in')+settingRow('btnProgramGuide','Program guide')+settingRow('btnBackup','Backup & restore','Keep a copy of your practice')+settingRow('btnSafetyNotice','Safety & responsibility')+'</section></div>',actionsHTML:'<button id="btnModeCancel" class="btn primary">Close</button>'});
+    const edition=document.createElement('p');
+    edition.className='edition-note';
+    edition.textContent='Final Edition';
+    document.querySelector('#modalBody .options-groups').append(edition);
+    document.getElementById('zone2AfterCycle').onchange=e=>{
+      localStorage.setItem(ZONE2_CYCLE_KEY,e.target.checked?'1':'0');
+    };
     document.getElementById('circuitMinutes').onchange=e=>localStorage.setItem(CIRCUIT_MINUTES_KEY,e.target.value);
     document.getElementById('finisherMinutes').onchange=e=>localStorage.setItem(FINISHER_MINUTES_KEY,e.target.value);
 
@@ -2804,7 +2895,7 @@
       const item=a.session?.circuit?.[Number(key.split(':')[1])];
       return {min:0,max:Math.max(1,Number(item?.testMax)||1)};
     }
-    if(key==='finisher')return {min:5,max:20};
+    if(key==='finisher')return {min:minFinisherReps(a.session?.finisher),max:10};
     if(a.modality==='barbell')return {min:3,max:5};
     if(key==='getup')return {min:1,max:1};
     const item=key==='accessory'?null:a.session?.circuit?.[Number(key.split(':')[1])];
@@ -2817,6 +2908,7 @@
     if (!Number.isInteger(n)) return false;
     const {min,max} = repRange(a,key);
     if (n >= min && n <= max) return true;
+    if(key==='finisher')return a.session?.finisher?.intervalSeconds===undefined&&n>=5&&n<=20;
     if (a.phase !== 'TRAINING' || a.modality === 'barbell' || !/^circuit:\d+$/.test(key)) return false;
     const other = repRange(a,key,a.trainingStyle === 'capacity' || a.trainingStyle === 'hypertrophy' ? 'strength' : 'capacity');
     return n >= other.min && n <= other.max;
@@ -2826,8 +2918,8 @@
   function editableRepEntries(a,key){
     const saved=a.repEntries?.[key]||[];
     if(key==='finisher'){
-      const uniform=saved.length===a.session.finisher.minutes&&saved.every(n=>n===saved[0]);
-      return [uniform?saved[0]:null];
+      const uniform=saved.length===finisherRounds(a.session.finisher)&&saved.every(n=>n===saved[0]);
+      return [uniform&&saved[0]<=10?saved[0]:null];
     }
     if(a.phase==='BELL_TEST')return Array.from({length:3},(_,i)=>saved[i]??null);
     return saved.length?[...saved]:[null];
@@ -2837,7 +2929,7 @@
     if(key==='finisher'){
       const n=entries[0],saved=a.repEntries?.finisher;
       const earlier=n==null&&saved?.some(Number.isInteger)?'<small>Saved rounds: '+formatFinisherReps(saved)+'. Entering a number replaces these rounds.</small>':'';
-      return '<div class="rep-set" data-set="0"><label for="finisherReps">Reps per round</label>'+
+      return '<div class="rep-set" data-set="0"><label for="finisherReps">Reps per '+intervalOf(a.session.finisher)+'s</label>'+
         '<button class="btn" data-step="-1" aria-label="Fewer reps per round" '+(n===range.min?'disabled':'')+'>−</button>'+
         '<input id="finisherReps" type="number" inputmode="numeric" min="'+range.min+'" max="'+range.max+'" step="1" placeholder="—" value="'+(n??'')+'">'+
         '<button class="btn" data-step="1" aria-label="More reps per round" '+(n===range.max?'disabled':'')+'>+</button></div>'+earlier;
@@ -2913,7 +3005,7 @@
       const key=row.dataset.repCounter;
       const current=()=>{const a=loadActive();return a?.id===id?sessionIdentity(a):null;};
       const save=(a,inputEntries)=>{
-        const entries=key==='finisher'?Array(a.session.finisher.minutes).fill(inputEntries[0]):inputEntries;
+        const entries=key==='finisher'?Array(finisherRounds(a.session.finisher)).fill(inputEntries[0]):inputEntries;
         const total=repTotal(entries);if(total>9999||entries.length>3333)return false;a.repEntries[key]=entries;a.repCounts[key]=total;a.setCounts[key]=entries.filter(Number.isInteger).length;try{saveActive(a);if(a.completionRecorded)writePracticeLog(a);}catch(e){showDataMessage('Could not save','Your device storage may be full. Export a backup before clearing any app data.');return false;}row.querySelector('[data-reps]').textContent=total==null?'— reps':repsLabel(total);return true;};
       const redraw=a=>{row.querySelector('[data-set-rows]').innerHTML=repSetRows(a,key,row.dataset.repName);};
       row.addEventListener('change',e=>{
@@ -2953,7 +3045,7 @@
       {const sets=setCountValue(a,'getup')||0;if(sets>0)record.exercises.push({name:'Get-Up',...(a.exerciseLoads?.getup?{loadKg:a.exerciseLoads.getup.kg}:{}),sets,reps:sets,setReps:Array.from({length:sets},()=>1),prescription:'1 + 1 per side',bells:1});}
     }
     if(training&&(a.mode==='FULL'||a.extrasChoicePending||a.extrasAccepted||a.carryStatus)&&(!a.modality||a.modality==='kettlebell')&&a.session.carry&&a.session.carryBase!=='Get-Up'){record.carry={name:a.session.carry,status:a.carryStatus||'pending',durationSeconds:Math.max(0,Math.min(DUR.carrySec,DUR.carrySec-(a.timers?.carryLeft??DUR.carrySec)))};}
-    if(training&&a.session.finisher){const f=a.session.finisher,total=f.minutes*60,left=Math.max(0,Math.min(total,a.timers?.finisherLeft??total));record.finisher={kind:f.kind,name:f.name,status:a.finisherStatus||'pending',minutes:f.minutes,durationSeconds:total-left,...(f.kind==='carry'?{}:{loadKg:exerciseLoad(a,'finisher',f.name).kg,setReps:Array.from({length:f.minutes},(_,i)=>a.repEntries?.finisher?.[i]??null)})};}
+    if(training&&a.session.finisher){const f=a.session.finisher,total=f.minutes*60,left=Math.max(0,Math.min(total,a.timers?.finisherLeft??total));record.finisher={kind:f.kind,name:f.name,status:a.finisherStatus||'pending',minutes:f.minutes,...(f.intervalSeconds===undefined?{}:{intervalSeconds:f.intervalSeconds}),durationSeconds:total-left,...(f.kind==='carry'?{}:{loadKg:exerciseLoad(a,'finisher',f.name).kg,setReps:Array.from({length:finisherRounds(f)},(_,i)=>a.repEntries?.finisher?.[i]??null)})};}
     if(a.mode==='ZONE2'){record.durationSeconds=a.durationSeconds;record.activity=a.activity;record.manualEntry=!!a.manualEntry;}
     if(validRecoveryRatings(a.recoveryRatings))record.recoveryRatings={...a.recoveryRatings};
     if(a.supplemental)record.supplemental=true;
@@ -2985,7 +3077,7 @@
       const title=r.kind==='zone2'?'Zone 2':r.kind==='training'?'Training':r.kind==='walking'?'Walking':r.kind==='bell-test'?'Bell Test':'Active Recovery';
       const styleLabel=['capacity','hypertrophy'].includes(r.focus)?'Path of Hypertrophy':'Path of Strength',formatLabel=Number.isFinite(r.durationSeconds)&&Number.isFinite(r.circuitSeconds)?fmt(r.durationSeconds)+(r.durationSeconds<r.circuitSeconds?' of '+fmt(r.circuitSeconds):''):r.practiceFormat==='emom'?'PoS EMOM · '+r.circuitSeconds/60+' min':r.practiceFormat==='sets'?'Set-guided · no timer':r.circuitSeconds/60+' min';
       const detail=r.kind==='zone2'?escapeHTML(r.activity)+' · '+r.durationSeconds/60+' min'+(r.supplemental?' · Additional session':''):r.kind==='training'&&r.modality&&r.modality!=='kettlebell'?MODALITY_LABEL[r.modality]+' '+escapeHTML(variantLabel(r.modality,r.variant||''))+' · '+(r.modality==='barbell'?'3 × 3–5 reps':styleLabel+' · 20 min'):r.kind==='training'?styleLabel+' · '+formatLabel+' · Bell: '+r.bellKg+' kg':r.kind==='bell-test'?pathName(r.trainingStyle)+' · '+r.bellKg+' kg · '+r.score+'%'+(r.mastered?' · Passed':''):r.kind==='recovery'?(r.mobilityPlan?MOBILITY_PLANS[r.mobilityPlan]?.title:escapeHTML(recoveryRoutineLabel(r.recoveryRoutine))):'';
-      const finisher=r.finisher?'<div class="log-exercise"><strong>'+escapeHTML(finisherKindLabel(r.finisher.kind))+' · '+escapeHTML(r.finisher.name)+'</strong><div class="small">'+(r.finisher.status==='completed'?'Completed · ':r.finisher.status==='skipped'?'Skipped':'Not finished · ')+fmt(r.finisher.durationSeconds||0)+(Number.isFinite(r.finisher.loadKg)?' · '+r.finisher.loadKg+' kg':'')+(r.finisher.setReps?.some(Number.isInteger)?' · '+escapeHTML(formatFinisherReps(r.finisher.setReps)):'')+'</div></div>':'';
+      const finisher=r.finisher?'<div class="log-exercise"><strong>'+escapeHTML(finisherKindLabel(r.finisher.kind))+' · '+escapeHTML(r.finisher.name)+'</strong><div class="small">'+(r.finisher.status==='completed'?'Completed · ':r.finisher.status==='skipped'?'Skipped':'Not finished · ')+fmt(r.finisher.durationSeconds||0)+' · '+(r.finisher.kind==='carry'&&intervalOf(r.finisher)===30?'30s carry / 30s rest':intervalOf(r.finisher)+' s per round')+(Number.isFinite(r.finisher.loadKg)?' · '+r.finisher.loadKg+' kg':'')+(r.finisher.setReps?.some(Number.isInteger)?' · '+escapeHTML(formatFinisherReps(r.finisher.setReps)):'')+'</div></div>':'';
       return '<details class="log-entry"><summary><strong>'+title+'</strong><br><span class="small">'+escapeHTML(new Date(r.completedAt).toLocaleString('en-GB'))+'</span></summary><p class="small">'+detail+'</p>'+(validRecoveryRatings(r.recoveryRatings)?'<p class="small">Check-in · '+recoveryRatingsText(r.recoveryRatings)+'</p>':'')+feelingControls(r)+r.exercises.map(ex=>'<div class="log-exercise"><strong>'+escapeHTML(ex.name)+'</strong><div class="small">'+(ex.optional?'Optional · ':'')+escapeHTML(ex.prescription||'')+(ex.equipment?' · '+escapeHTML(ex.equipment.weight??'—')+' kg · Bench: '+escapeHTML(ex.equipment.bench||'—')+' · Rack: '+escapeHTML(ex.equipment.rack||'—'):'')+(Object.hasOwn(ex,'loadKg')?' · '+(ex.loadKg===0?'BW':(ex.bells===2?'2 × ':'')+ex.loadKg+' kg'):(ex.bells===2?' · 2 × '+r.bellKg+' kg':''))+'</div><div>'+(ex.reps!=null?repsLabel(ex.reps):Number.isInteger(ex.sets)?setsLabel(ex.sets)+' (legacy; reps not recorded)':'Reps not recorded')+'</div>'+(exerciseProgress(r,ex)?'<p class="small exercise-progress">'+escapeHTML(exerciseProgress(r,ex))+'</p>':'')+'</div>').join('')+(r.carry?'<div class="log-exercise"><strong>'+escapeHTML(r.carry.name)+'</strong><div class="small">Loaded carry · '+(r.carry.status==='completed'?'Completed · '+fmt(r.carry.durationSeconds):r.carry.status==='skipped'?'Skipped':'Not finished')+'</div></div>':'')+finisher+'</details>';
     }).join('');
     openModal({title:'Training logbook',text:records.length+' recorded sessions. Rep counts are optional. For unilateral exercises, record reps per side after completing both sides. Legacy set counts are not converted. Comparisons describe logged work, not measured strength gains.',bodyHTML:body||'<p>No sessions recorded yet. New practices will appear here; previous Bell Tests remain available.</p>',actionsHTML:(page>0?'<button id="logPrevious" class="btn">Newer</button>':'')+(start+15<records.length?'<button id="logNext" class="btn">Older</button>':'')+'<button id="logClose" class="btn">Back</button>'});
@@ -2993,13 +3085,20 @@
     const previous=document.getElementById('logPrevious'),next=document.getElementById('logNext');if(previous)previous.onclick=()=>openLogbook(page-1);if(next)next.onclick=()=>openLogbook(page+1);document.getElementById('logClose').onclick=openPracticeModeSelector;
   }
   function showDataMessage(title,text){openModal({title,text:escapeHTML(text),actionsHTML:'<button id="dataDone" class="btn">Back</button>'});document.getElementById('dataDone').onclick=openBackupSettings;}
-  function createBackup(){syncWidget();return JSON.stringify({app:'way-of-the-bell',schema:1,createdAt:new Date().toISOString(),version:'Path Of Strength 6.0.2',data:programStorage.capture()},null,2);}
+  function createBackup(){syncWidget();return JSON.stringify({app:'way-of-the-bell',schema:1,createdAt:new Date().toISOString(),version:'Path Of Strength · Final Edition',data:programStorage.capture()},null,2);}
   const MAX_BACKUP_BYTES=4*1024*1024;
   function validateBackup(text){
     if(typeof text!=='string'||new Blob([text]).size>MAX_BACKUP_BYTES)throw Error('The backup is too large (maximum 4 MB).');
     let backup;try{backup=JSON.parse(text);}catch{throw Error('This file is not valid JSON.');}
     const plain=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
     if(!plain(backup)||backup.app!=='way-of-the-bell'||backup.schema!==1||!plain(backup.data)||!Number.isFinite(Date.parse(backup.createdAt)))throw Error('This is not a supported Path Of Strength backup.');
+    // Pre-6.0.3 backups may include the retired automatic style and weight switches.
+    delete backup.data.pos_capacity_rhythm_v1;
+    delete backup.data.pos_capacity_bell_v1;
+    // Older backups can contain obsolete HTML lessons. Widget reading is independent of training data.
+    delete backup.data.cw_lesson_day_v3;
+    delete backup.data.cw_lesson_today_v3;
+    delete backup.data.cw_lessons_bag_v4;
     const safeTree=(value,depth=0)=>{
       if(depth>30)throw Error('The backup contains invalid nested data.');
       if(typeof value==='string'&&/[<>]/.test(value))throw Error('The backup contains unsupported text.');
@@ -3007,8 +3106,6 @@
     };
     for(const [key,value]of Object.entries(backup.data)){
       if(!Object.hasOwn(programStorage.types, key)||typeof value!=='string')throw Error('The backup contains unsupported settings.');
-      if(key===LS_LESSON_TODAY_KEY){if(!LESSONS.includes(value)){delete backup.data[key];delete backup.data[LS_LESSON_DAY_KEY];}continue;}
-      if(key===LS_LESSON_KEY){const bag=JSON.parse(value);if(!Array.isArray(bag)||!bag.every(x=>typeof x==='string'))throw Error('Invalid lesson collection.');backup.data[key]=JSON.stringify([...new Set(bag.filter(x=>LESSONS.includes(x)))]);continue;}
       if(programStorage.types[key] !== 'text'){
         let parsed;try{parsed=JSON.parse(value);}catch{throw Error('The backup contains invalid saved data.');}safeTree(parsed);
         if(programStorage.types[key] === 'array'){if(!Array.isArray(parsed))throw Error('Invalid list in backup.');}
@@ -3036,12 +3133,13 @@
       if(!plain(r)||typeof r.id!=='string'||ids.has(r.id)||!Number.isFinite(r.completedAt)||!['training','bell-test','walking','recovery','zone2'].includes(r.kind)||!Array.isArray(r.exercises)||!r.exercises.every(ex=>plain(ex)&&typeof ex.name==='string'&&countValid(ex.sets)&&(ex.reps===undefined||repsValid(ex.reps))&&(ex.setReps===undefined||(Array.isArray(ex.setReps)&&ex.setReps.length<=3333&&ex.setReps.every(n=>Number.isInteger(n)&&n>=0&&n<=9999)&&(!Number.isInteger(ex.reps)||ex.setReps.reduce((sum,n)=>sum+n,0)===ex.reps)))))throw Error('Invalid training logbook.');ids.add(r.id);
       if(r.exercises.some(ex=>ex.loadKg!==undefined&&(!Number.isFinite(ex.loadKg)||ex.loadKg<0||ex.loadKg>200)))throw Error('Invalid logged exercise weight.');
       if(r.recoveryRoutine!==undefined&&!validRecoveryRoutine(r.recoveryRoutine))throw Error('Invalid recovery routine.');
+      if(r.finisher?.intervalSeconds!==undefined&&![30,60].includes(r.finisher.intervalSeconds))throw Error('Invalid Finisher interval.');
       if(r.finisher?.loadKg!==undefined&&(!Number.isFinite(r.finisher.loadKg)||r.finisher.loadKg<0||r.finisher.loadKg>200))throw Error('Invalid Finisher weight.');
       if(r.finisher?.completedAt !== undefined && !Number.isFinite(r.finisher.completedAt))throw Error('Invalid Finisher completion time.');
       if(r.mobilityPlan!==undefined&&!MOBILITY_PLANS[r.mobilityPlan])throw Error('Invalid mobility plan.');
       if(r.note!==undefined&&(typeof r.note!=='string'||r.note.length>500))throw Error('Invalid session note.');
       if(r.carry&&(!plain(r.carry)||typeof r.carry.name!=='string'||!['pending','completed','skipped'].includes(r.carry.status)||!Number.isFinite(r.carry.durationSeconds)||r.carry.durationSeconds<0||r.carry.durationSeconds>300))throw Error('Invalid carry record.');
-      if(r.finisher&&(!plain(r.finisher)||!['carry','ballistic-pull','ballistic-push'].includes(r.finisher.kind)||typeof r.finisher.name!=='string'||!['pending','completed','skipped'].includes(r.finisher.status)||![6,7,8,9,10].includes(r.finisher.minutes)||!Number.isFinite(r.finisher.durationSeconds)||r.finisher.durationSeconds<0||r.finisher.durationSeconds>r.finisher.minutes*60||(!Array.isArray(r.finisher.setReps)||r.finisher.setReps.length>r.finisher.minutes||r.finisher.setReps.some(n=>n!==null&&(!Number.isInteger(n)||n<5||n>20)))&&r.finisher.kind!=='carry'))throw Error('Invalid Finisher record.');
+      if(r.finisher&&(!plain(r.finisher)||!['carry','ballistic-pull','ballistic-push'].includes(r.finisher.kind)||typeof r.finisher.name!=='string'||!['pending','completed','skipped'].includes(r.finisher.status)||![6,7,8,9,10].includes(r.finisher.minutes)||!Number.isFinite(r.finisher.durationSeconds)||r.finisher.durationSeconds<0||r.finisher.durationSeconds>r.finisher.minutes*60||(!Array.isArray(r.finisher.setReps)||r.finisher.setReps.length>finisherRounds(r.finisher)||r.finisher.setReps.some(n=>n!==null&&(!Number.isInteger(n)||n<minFinisherReps(r.finisher)||n>(r.finisher.intervalSeconds===undefined?20:10))))&&r.finisher.kind!=='carry'))throw Error('Invalid Finisher record.');
       if(r.kind==='zone2'&&(!Number.isInteger(r.durationSeconds)||r.durationSeconds<60||r.durationSeconds>18000||!['Walking','Cycling','Rowing','Other'].includes(r.activity)))throw Error('Invalid Zone 2 record.');
       if(r.kind==='bell-test'&&(!Number.isFinite(r.bellKg)||!Number.isFinite(r.candidateBellKg)||!Number.isInteger(r.roundsRequired)||r.roundsRequired!==BELL_TEST_ROUNDS))throw Error('Invalid Bell Test record.');
       if(r.kind==='training'&&(r.durationSeconds!==undefined||r.remainingSeconds!==undefined)&&(!Number.isFinite(r.durationSeconds)||!Number.isFinite(r.remainingSeconds)||r.durationSeconds<0||r.remainingSeconds<0||r.durationSeconds+r.remainingSeconds!==r.circuitSeconds))throw Error('Invalid recorded circuit duration.');
@@ -3059,6 +3157,9 @@
       if(a.practiceFormat!==undefined&&!['standard','emom','sets'].includes(a.practiceFormat))throw Error('Invalid active practice format.');
       if(a.practiceFormat==='emom'&&(!plain(a.emom)||a.emom.enabled!==true||![12,18,24,30].includes(a.emom.minutes)||![720,1080,1440,1800].includes(a.circuitSeconds)))throw Error('Invalid EMOM practice.');
       if(a.practiceFormat==='sets'&&a.circuitSeconds!==null)throw Error('Invalid set-guided practice.');
+      const f=a.session?.finisher;
+      if(f&&(![6,7,8,9,10].includes(f.minutes)||(f.intervalSeconds!==undefined&&![30,60].includes(f.intervalSeconds))))throw Error('Invalid active Finisher format.');
+      if(a.repEntries?.finisher&&(!f||a.repEntries.finisher.length>finisherRounds(f)))throw Error('Invalid Finisher round count.');
       if(a.exerciseLoads&&(!plain(a.exerciseLoads)||!Object.values(a.exerciseLoads).every(validExerciseLoad)))throw Error('Invalid session exercise weights.');
       if(a.repEntries&&(!plain(a.repEntries)||!Object.entries(a.repEntries).every(([key,entries])=>Array.isArray(entries)&&entries.length<=3333&&entries.every(n=>validStoredSet(a,key,n))&&repTotal(entries)===(a.repCounts?.[key]??null))))throw Error('Invalid logged rep sets.');
       if(a.repCounts&&(!plain(a.repCounts)||!Object.values(a.repCounts).every(repsValid)))throw Error('Invalid rep counts.');
@@ -3074,8 +3175,8 @@
     }
     const override=get(WORKDAY_OVERRIDE_KEY);if(override&&(typeof override.day!=='string'||typeof override.work!=='boolean'))throw Error('Invalid workday override.');
     const duration=backup.data[CIRCUIT_MINUTES_KEY];if(duration!==undefined&&![15,20,25,30].includes(Number(duration)))throw Error('Invalid circuit duration.');
-    const rhythm=get(CAPACITY_RHYTHM_KEY);if(rhythm&&(!plain(rhythm)||typeof rhythm.enabled!=='boolean'||!Number.isInteger(rhythm.completed)||rhythm.completed<0||(rhythm.lastSessionId!==null&&rhythm.lastSessionId!==undefined&&typeof rhythm.lastSessionId!=='string')))throw Error('Invalid Hypertrophy rhythm.');
-    const capacityBell=get(CAPACITY_BELL_KEY);if(capacityBell&&(!plain(capacityBell)||typeof capacityBell.enabled!=='boolean'))throw Error('Invalid Hypertrophy bell setting.');
+    const zone2Cycle=backup.data[ZONE2_CYCLE_KEY];
+    if(zone2Cycle!==undefined&&!['0','1'].includes(zone2Cycle))throw Error('Invalid Zone 2 cycle setting.');
     const practiceFormat=get(PRACTICE_FORMAT_KEY);if(practiceFormat&&(!plain(practiceFormat)||!['standard','emom','sets'].includes(practiceFormat.format)||![12,18,24,30].includes(practiceFormat.emomMinutes)))throw Error('Invalid experimental practice format.');
     const prefs=get('pos_preferences_v1');
     if(prefs){
@@ -3196,7 +3297,7 @@
     const day=loadDayState(),seconds=modality==='kettlebell'?getCircuitSeconds(day?.total??(a.mode==='MINI'?2:3)):modality==='bodyweight'?1200:0;
     const session=modality==='kettlebell'?generateSession('FULL'):posSession(modality);if(session.memNext)saveMemory(session.memNext);
     a.modality=modality;a.session=session;a.setCounts={};a.repCounts={};a.repEntries={};a.circuitSeconds=seconds;a.timers={circuitLeft:seconds,carryLeft:300};
-    delete a.exerciseLoads;Object.assign(a,sessionFocus(modality));a.trainingNumber=nextProgressionTrainingNumber(a.mode,'progression');
+    delete a.exerciseLoads;Object.assign(a,sessionFocus());a.trainingNumber=nextProgressionTrainingNumber(a.mode,'progression');
     delete a.equipment;delete a.circuitCompleted;if(modality==='barbell')a.equipment=loadJSON(POS_EQUIPMENT)||{};
     saveActive(a);if(day){day.circuitSeconds=seconds;saveDayState(day);}closeModal();boot();
   }
@@ -3249,7 +3350,7 @@
   function showProgramIntroduction(review=false){
     appModal.dataset.locked=review?'0':'1';
     const philosophy=review?'<section aria-label="Breadth With Structure"><h3>Breadth With Structure</h3><p>Strength is not only what you can lift in perfect conditions. It is what remains available when life asks for something unexpected.</p><p>Learn the basics deeply, but do not let mastery become limitation. Carry, climb, sprint, rise, reach, brace, adapt. Build a body with more than one answer.</p><p>Let the Big Six be your roots, not your cage.</p><p>Choose a path broad enough for life, structured enough for progress, and simple enough to keep walking.</p><p>Then stop redesigning the road. Practice it.</p></section><div class="hr"></div>':'';
-    openModal({title:'The practice is the path',text:'Daily kettlebell practice for attention, strength and physical capacity.',bodyHTML:'<div class="intro-copy">'+philosophy+'<h3>Practice with attention</h3><p>Choose one clear intention, then return to the work in front of you.</p><h3>Build your capacity</h3><p>Rate Recovery, Energy and Sleep quality from 1 to 5. Ratings of 1–2 lower readiness; 3–5 count equally toward the session choice. Train three patterns in a four-session cycle; only completed kettlebell circuits advance it.</p><p>Choose Path of Strength for 3–5 grind reps and 5–10 ballistics, or Path of Hypertrophy for 6–12 and 10–20. Double Clean follows the grind range. Rest as needed, then choose whether to add an accessory and carry.</p><h3>Roots, not a cage</h3><p>PoS keeps its broad exercise library. When a Big Six lift has been absent for several completed kettlebell sessions, it quietly takes priority when its movement pattern fits. The rest of the circuit stays open to variety. Get-Up returns as a regular post-circuit practice.</p><h3>Own your starting bell</h3><p>Calibrate with all six skills, one round with full rest. The Bell Test needs 28 completed strength-training days and the six volume checks for your path at your current bell. Hypertrophy work can prepare you, but never unlocks a heavier bell automatically.</p><h3>Choose your practice</h3><p>Kettlebell is the practice. Active Recovery and Zone 2 remain separate choices and do not advance the kettlebell cycle.</p><p>Use the logbook to review your practice and Backup &amp; restore to save your data.</p></div>',actionsHTML:'<button id="introDone" class="btn primary">'+(review?'Back':'Begin practice')+'</button>'});
+    openModal({title:'The practice is the path',text:'Daily kettlebell practice for attention, strength and physical capacity.',bodyHTML:'<div class="intro-copy">'+philosophy+'<h3>Practice with attention</h3><p>Choose one clear intention, then return to the work in front of you.</p><h3>Build your capacity</h3><p>Rate Recovery, Energy and Sleep quality from 1 to 5. Ratings of 1–2 lower readiness; 3–5 count equally toward the session choice. Train three patterns in a four-session cycle; only completed kettlebell circuits advance it.</p><p>Use 3–5 reps for Strength grinds or 6–12 for Hypertrophy grinds. Double Clean uses the grind range. Ballistic finishers use 5–10 reps per minute on Strength and 3–10 reps per 30 seconds on Hypertrophy. Loaded carries alternate 30 seconds of work and 30 seconds of rest.</p><h3>Roots, not a cage</h3><p>PoS keeps its broad exercise library. When a Big Six lift has been absent for several completed kettlebell sessions, it quietly takes priority when its movement pattern fits. The rest of the circuit stays open to variety. Get-Up returns as a regular post-circuit practice.</p><h3>Own your starting bell</h3><p>Calibrate with all six skills, one round with full rest. The Bell Test needs 28 completed strength-training days and the six volume checks for your path at your current bell. Hypertrophy work can prepare you, but never unlocks a heavier bell automatically.</p><h3>Choose your practice</h3><p>With the 4:1 rotation on, four completed kettlebell circuits lead to a 30-minute Zone 2 session. You can skip it and start circuit 1. Rest days keep your place. Zone 2 does not advance finishers or count towards the Bell Test.</p><p>Use the logbook to review your practice and Backup &amp; restore to save your data.</p></div>',actionsHTML:'<button id="introDone" class="btn primary">'+(review?'Back':'Begin practice')+'</button>'});
     const introCopy=document.querySelector('#modalBody .intro-copy');if(introCopy){introCopy.insertAdjacentHTML('beforeend','<p class="small">Choose Path of Hypertrophy in Training style to switch your training focus. Your choice stays active until you change it.</p>');}
     document.getElementById('introDone').onclick=()=>{if(!review)localStorage.setItem('pos_intro_seen_v1',WELCOME_VERSION);appModal.dataset.locked='0';closeModal();if(review)openPracticeModeSelector();else boot();};
   }
@@ -3288,7 +3389,9 @@
     document.getElementById('cancelZone2Setup').onclick=()=>{closeModal();boot();};
   }
   function renderZone2Session(active){
-    leftCard.innerHTML='<h2>Zone 2</h2><p>'+escapeHTML(active.activity)+' · '+active.plannedSeconds/60+' minutes</p><p class="small">'+(active.supplemental?'Additional session. Your earlier training is already saved.':'An easy aerobic practice today.')+'</p><div class="row"><button id="finishZone2" class="btn primary">Finish &amp; log</button><button id="discardZone2" class="btn">Discard</button></div>';
+    const info=active.scheduledZone2?'4:1 rotation · Session 5 of 5':escapeHTML(active.activity);
+    const detail=active.scheduledZone2?'Your next kettlebell session starts at circuit 1.':active.supplemental?'Additional session. Your earlier training is already saved.':'An easy aerobic practice today.';
+    leftCard.innerHTML='<h2>Zone 2</h2><p>'+info+' · '+active.plannedSeconds/60+' minutes</p><p class="small">'+detail+'</p><div class="row"><button id="finishZone2" class="btn primary">Finish &amp; log</button><button id="discardZone2" class="btn">Discard</button></div>';
     timers.zone2=makeTimer(active.plannedSeconds,left=>{const a=loadActive();if(a?.id===active.id){a.timers.zone2Left=left;saveActive(a);}});
     timers.zone2.left=active.timers.zone2Left;renderRightTimer('Zone 2','zone2');setModePill('Zone 2');
     document.getElementById('finishZone2').onclick=()=>{

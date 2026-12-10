@@ -1,5 +1,5 @@
 // Change RELEASE when publishing a new set of offline files.
-const RELEASE = "6.0.2";
+const RELEASE = "final-edition-r4";
 const base = self.registration.scope;
 const prefix = "path-of-strength:" + encodeURIComponent(base) + ":";
 const cacheName = prefix + RELEASE;
@@ -73,6 +73,7 @@ const files = [
   "scene-temple.jpg",
   "sound-countdown.wav",
   "sound-gong.wav",
+  "sound-rest-end.wav",
   "sound-ting.wav",
   "storage.js",
   "style.css",
